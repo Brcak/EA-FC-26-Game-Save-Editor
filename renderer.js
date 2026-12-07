@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), api=window.editor;
 let loaded=false,table=0,row=-1,offset=0,total=0,pending=0,dirty=false,working=false;
-let selected=new Set(),pageIds=[],tableNames=[],found=[],undoable=false,redoable=false;
+let selected=new Set(),pageIds=[],tableNames=[],found=[],undoable=false,redoable=false,clubInfo=null,club=null;
 const setStatus=s=>$('status').textContent=s;
 function controls(){for(const b of document.querySelectorAll('button'))b.disabled=working;
  $('save').disabled=working||!pending;$('stage').disabled=working||row<0;$('prev').disabled=working||offset===0;$('next').disabled=working||offset+100>=total;
@@ -9,12 +9,13 @@ function controls(){for(const b of document.querySelectorAll('button'))b.disable
  for(const b of document.querySelectorAll('[data-table]'))b.disabled=working||!loaded;
  for(const b of $('presets').querySelectorAll('button'))b.disabled=working||row<0;
  $('openFound').disabled=working||!found.length;$('undo').disabled=working||!undoable;$('redo').disabled=working||!redoable;$('bulkApply').disabled=working||!selected.size;$('selectPage').disabled=working||!pageIds.length;$('clearSelection').disabled=working||!selected.size;
+ $('clubFilter').disabled=working||!clubInfo?.clubs.length;$('myClub').disabled=working||clubInfo?.careerId==null;
  $('selectedCount').textContent=selected.size+' selected';$('bulkPanel').hidden=tableNames[table]!=='players';
 }
 async function run(fn){if(working)return;working=true;document.body.classList.add('busy');controls();try{await fn();}catch(e){setStatus('Error: '+e.message);}finally{try{const h=await api.history();undoable=h.undo;redoable=h.redo;pending=h.pending;}catch{}working=false;document.body.classList.remove('busy');controls();}}
 function abandon(){return !dirty||confirm('Discard unstaged field changes?');}
 function resetRow(){row=-1;dirty=false;$('fields').textContent='Select a record.';$('presets').replaceChildren();$('presets').hidden=true;}
-function setTables(t){tableNames=t.map(x=>x.name);selected.clear();pageIds=[];$('tables').replaceChildren();for(const x of t){const o=document.createElement('option');o.value=x.i;o.textContent=x.name+' • DB '+x.db+' • '+x.count+' rows';$('tables').append(o);}table=0;offset=0;resetRow();}
+function setTables(t){club=null;clubInfo=null;$('clubPanel').hidden=true;tableNames=t.map(x=>x.name);selected.clear();pageIds=[];$('tables').replaceChildren();for(const x of t){const o=document.createElement('option');o.value=x.i;o.textContent=x.name+' • DB '+x.db+' • '+x.count+' rows';$('tables').append(o);}table=0;offset=0;resetRow();}
 const ratings=[70,75,80,85,90,95,99];
 const presetGroups=[['overallrating','Overall rating',ratings,false],['potential','Potential',ratings,false],['skillmoves','Skill moves',[1,2,3,4,5],true],['weakfootabilitytypecode','Weak foot',[1,2,3,4,5],true]];
 function markPresets(){for(const b of $('presets').querySelectorAll('button')){const input=Array.from($('fields').querySelectorAll('input')).find(i=>i.dataset.field===b.dataset.field);b.setAttribute('aria-pressed',String(input?.dataset.initial===b.dataset.value));}}
@@ -41,12 +42,20 @@ function renderPresets(fields){
  }
  root.hidden=!root.childElementCount;markPresets();
 }
+async function configureClub(){club=null;clubInfo=null;$('clubPanel').hidden=tableNames[table]!=='players';$('listTitle').textContent=tableNames[table]==='players'?'Players':'Records';if($('clubPanel').hidden)return;
+ clubInfo=await api.clubInfo(table);const sel=$('clubFilter');sel.replaceChildren();const all=document.createElement('option');all.value='';all.textContent='All players';sel.append(all);
+ for(const c of clubInfo.clubs){const o=document.createElement('option');o.value=c.id;o.textContent=c.name+' ('+c.count+')';sel.append(o);}
+ const current=clubInfo.clubs.find(c=>c.id===clubInfo.careerId);club=current?.id??null;sel.value=club===null?'':String(club);
+ $('careerClub').textContent=current?'My Club: '+current.name:'Career club not identified';$('clubHint').textContent=clubInfo.warning||(current?'Showing your career squad by default.':'Choose a club from the list. Names unavailable in the database appear as IDs.');
+}
+$('clubFilter').onchange=()=>{if(!abandon()){$('clubFilter').value=club??'';return;}run(async()=>{club=$('clubFilter').value===''?null:Number($('clubFilter').value);selected.clear();offset=0;resetRow();await refresh();});};
+$('myClub').onclick=()=>{if(!abandon()||clubInfo?.careerId==null)return;run(async()=>{club=clubInfo.careerId;$('clubFilter').value=String(club);selected.clear();offset=0;resetRow();$('search').value='';await refresh();});};
 async function refresh(){if(!$('tables').options.length){$('rows').textContent='Table not present in this save.';total=0;pageIds=[];$('count').textContent='0 records';return;}
- const data=await api.page(table,$('search').value,offset);total=data.total;pageIds=data.rows.map(r=>r.i);$('count').textContent=total? (offset+1)+'–'+Math.min(total,offset+100)+' / '+total:'0 records';$('rows').replaceChildren();
- for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing row '+row);});};if(tableNames[table]==='players'){const wrap=document.createElement('div');wrap.className='record-line';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select player row '+r.i);check.checked=selected.has(r.i);check.onchange=()=>{if(check.checked){if(selected.size>=1000){check.checked=false;setStatus('Select up to 1000 players');return;}selected.add(r.i);}else selected.delete(r.i);controls();};wrap.append(check,b);$('rows').append(wrap);}else $('rows').append(b);}
+ const data=await api.page(table,$('search').value,offset,club);total=data.total;pageIds=data.rows.map(r=>r.i);$('count').textContent=total? (offset+1)+'–'+Math.min(total,offset+100)+' / '+total:'0 records';$('rows').replaceChildren();
+ for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing '+(r.name||'row '+row));});};if(tableNames[table]==='players'){const wrap=document.createElement('div');wrap.className='record-line';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select player row '+r.i);check.checked=selected.has(r.i);check.onchange=()=>{if(check.checked){if(selected.size>=1000){check.checked=false;setStatus('Select up to 1000 players');return;}selected.add(r.i);}else selected.delete(r.i);controls();};wrap.append(check,b);$('rows').append(wrap);}else $('rows').append(b);}
 }
 function canOpen(){return abandon()&&(!pending||confirm('Discard staged changes and open another save?'));}
-async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;$('info').textContent=r.file;setTables(r.tables);$('search').value='';await refresh();setStatus('Save opened. Choose a player or database record.');}
+async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;$('info').textContent=r.file;setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus('Save opened. Choose a player or database record.');}
 $('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open()));};
 $('openFound').onclick=()=>{if(canOpen())run(async()=>opened(await api.openDetected(Number($('foundSaves').value))));};
 $('closeFinder').onclick=()=>$('saveFinder').hidden=true;
@@ -62,10 +71,10 @@ $('selectPage').onclick=()=>run(async()=>{for(const i of pageIds){if(selected.si
 $('clearSelection').onclick=()=>run(async()=>{selected.clear();await refresh();});
 $('bulkApply').onclick=()=>{if(!abandon()||!selected.size)return;if(!confirm('Stage '+$('bulkField').selectedOptions[0].textContent+' = '+$('bulkValue').value+' for '+selected.size+' selected players?'))return;run(async()=>{pending=await api.bulk(table,[...selected],$('bulkField').value,$('bulkValue').value);resetRow();await refresh();setStatus('Bulk edit staged for '+selected.size+' players • '+pending+' changed fields');});};
 for(const action of ['undo','redo'])$(action).onclick=()=>{if(!abandon())return;run(async()=>{const h=await api[action]();pending=h.pending;resetRow();await refresh();setStatus(action+' • '+pending+' staged fields');});};
-async function load(name){if(!loaded||!abandon())return;await run(async()=>{setTables(await api.load(name));$('search').value='';await refresh();setStatus('Loaded '+name+' • '+pending+' staged fields');});}
+async function load(name){if(!loaded||!abandon())return;await run(async()=>{setTables(await api.load(name));$('search').value='';await configureClub();await refresh();setStatus('Loaded '+name+' • '+pending+' staged fields');});}
 for(const b of document.querySelectorAll('[data-table]'))b.onclick=()=>load(b.dataset.table);
 $('load').onclick=()=>load($('custom').value.trim());
-$('tables').onchange=()=>{if(!abandon()){$('tables').value=table;return;}run(async()=>{table=Number($('tables').value);selected.clear();offset=0;resetRow();await refresh();});};
+$('tables').onchange=()=>{if(!abandon()){$('tables').value=table;return;}run(async()=>{table=Number($('tables').value);selected.clear();offset=0;resetRow();await configureClub();await refresh();});};
 $('search').onkeydown=e=>{if(e.key==='Enter')run(async()=>{offset=0;await refresh();});};
 $('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
 $('next').onclick=()=>run(async()=>{offset+=100;await refresh();});

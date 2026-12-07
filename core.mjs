@@ -1,9 +1,11 @@
-import { readEaFile, writeEaFile } from 'eafc-db-kit';
+import { readEaFile, writeEaFile, readTemplateDatabase } from 'eafc-db-kit';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, rm, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import {buildRoster,ROSTER_TABLES} from './roster.mjs';
+let templatePromise;
 
 export async function digest(file) {
   const hash = createHash('sha256');
@@ -32,13 +34,18 @@ export function convert(key, old, raw) {
   return String(raw);
 }
 export class Session {
-  constructor(){this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];}
+  constructor(){this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];this.roster=null;this.rosterWarning='';}
   async open(file) {
     this.source=await realpath(file);
     const s=await stat(this.source);
     if(!s.isFile()||s.size>512*1024*1024) throw Error('Select a local save under 512 MB.');
     this.hash=await digest(this.source);this.tables=[];this.changes.clear();this.undoStack=[];this.redoStack=[];
     const result=await this.load('players');
+    try{const data=await readEaFile(this.source,{version:'FC 26',tables:ROSTER_TABLES});
+      templatePromise??=readTemplateDatabase({version:'FC 26',tables:['playernames','dcplayernames','teams']}).catch(()=>null);
+      this.roster=buildRoster(data,await templatePromise);
+    }catch(e){this.rosterWarning='Roster lookup unavailable: '+e.message;}
+    if(await digest(this.source)!==this.hash)throw Error('Source changed during open');
     if(!result.length) throw Error('No mapped player table found. Unsupported or encrypted save.');
     return result;
   }
@@ -55,15 +62,26 @@ export class Session {
     const t=this.tables[table],r=t?.records[row];if(!r)throw Error('Invalid row');
     return Object.fromEntries(Object.entries(r).map(([k,v])=>[k,{value:this.changes.get(this.key(t,row,k))?.value??v,editable:editable(k,v)}]));
   }
-  page(table,query='',offset=0) {
+  clubInfo(table){
+    const t=this.tables[table];const idx=t?.name==='players'?this.roster?.indexes.get(t.di):null;
+    return {clubs:idx?.clubs||[],careerId:idx?.careerId??null,warning:this.rosterWarning||(!idx?.clubs.length?'No roster membership records found in this database.':'')};
+  }
+  page(table,query='',offset=0,club=null) {
     const t=this.tables[table];if(!t)throw Error('Select a table');
     const q=String(query).toLowerCase().trim();let total=0;const rows=[];
+    const idx=t.name==='players'?this.roster?.indexes.get(t.di):null;
+    if(club!==null&&(!Number.isSafeInteger(club)||!idx?.clubs.some(c=>c.id===club)))throw Error('Invalid club filter');
     for(let i=0;i<t.records.length;i++){
-      const r=t.records[i];if(q&&!Object.values(r).some(v=>String(v).toLowerCase().includes(q)))continue;
+      const r=t.records[i],person=idx?.byId.get(r.playerid);
+      if(club!==null&&!person?.teams.some(c=>c.id===club))continue;
+      const searchable=person?[person.search,...person.teams.map(c=>c.name)]:[];
+      if(q&&![...searchable,...Object.values(r)].some(v=>String(v).toLowerCase().includes(q)))continue;
       if(total>=offset&&rows.length<100){
         const fields=Object.keys(r);const preferred=['playerid','teamid','firstname','lastname','commonname','teamname','overallrating','potential','wage','value','transferbudget'];
         const keys=[...new Set([...preferred.filter(k=>fields.includes(k)),...fields])].slice(0,8);
-        rows.push({i,summary:keys.map(k=>k+': '+String(this.changes.get(this.key(t,i,k))?.value??r[k])).join(' | ')});
+        const value=k=>this.changes.get(this.key(t,i,k))?.value??r[k];
+        const summary=person?[person.name,person.teams.map(c=>c.name).join(', '),'OVR '+(value('overallrating')??'—'),'POT '+(value('potential')??'—'),'ID '+r.playerid].filter(Boolean).join(' • '):keys.map(k=>k+': '+String(value(k))).join(' | ');
+        rows.push({i,summary,name:person?.name||null});
       }total++;
     }return {rows,total};
   }

@@ -24,6 +24,7 @@ async function start(){
  handle('redo',()=>session.redo());
  handle('load',name=>session.load(name));
  handle('page',(...a)=>session.page(...a));
+ handle('clubInfo',table=>session.clubInfo(table));
  handle('row',(...a)=>session.row(...a));
  handle('stage',(...a)=>session.stage(...a));
  handle('save',async()=>{const p=await dialog.showSaveDialog(win,{title:'Save a NEW edited copy',defaultPath:session.source+'.edited'});if(p.canceled)return null;return session.save(p.filePath,path.join(app.getPath('userData'),'backups'));});
