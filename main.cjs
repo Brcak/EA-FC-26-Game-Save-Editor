@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,shell}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,Menu}=require('electron');
 const path=require('node:path');
 let session,win,busy=false;
 function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{
@@ -17,7 +17,32 @@ async function start(){
  handle('stage',(...a)=>session.stage(...a));
  handle('save',async()=>{const p=await dialog.showSaveDialog(win,{title:'Save a NEW edited copy',defaultPath:session.source+'.edited'});if(p.canceled)return null;return session.save(p.filePath,path.join(app.getPath('userData'),'backups'));});
  handle('backups',async()=>{const p=path.join(app.getPath('userData'),'backups');await require('node:fs/promises').mkdir(p,{recursive:true});return shell.openPath(p);});
- handle('updates',()=>shell.openExternal('https://github.com/Brcak/EA-FC-26-Game-Save-Editor/releases'));
+ const updater=require('./updater.cjs');
+ const fs=require('node:fs/promises');
+ const {constants}=require('node:fs');
+ const requestUpdate=()=>{if(win&&!win.isDestroyed())win.webContents.send('update-request');};
+ Menu.setApplicationMenu(Menu.buildFromTemplate([
+ {label:'File',submenu:[{role:'quit'}]},
+ {label:'About',submenu:[{label:'Update',click:requestUpdate},{label:'About FC 26 Save Editor',click:()=>dialog.showMessageBox(win,{type:'info',title:'About',message:'FC 26 Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['OK']})}]}
+ ]));
+ handle('about',async()=>{const r=await dialog.showMessageBox(win,{type:'info',title:'About FC 26 Save Editor',message:'FC 26 Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['Update','Close'],defaultId:0,cancelId:1});return r.response===0;});
+ handle('updates',async()=>{
+  const current=app.getVersion();
+  const release=await updater.check(current);
+  if(!release){await dialog.showMessageBox(win,{type:'info',title:'Update',message:'You are up to date',detail:'Installed version: '+current});return 'No newer published version available.';}
+  const portable=!!process.env.PORTABLE_EXECUTABLE_FILE;
+  const choice=await dialog.showMessageBox(win,{type:'question',title:'Update available',message:'Version '+release.version+' is available',detail:'Installed: '+current+'\nDownload the experimental '+(portable?'portable EXE':'Windows installer')+' and verify its SHA-256 checksum. These builds are not code-signed.',buttons:['Download update','Cancel'],defaultId:0,cancelId:1});
+  if(choice.response!==0)return 'Update canceled.';
+  const name=portable?'FC26SaveEditor-Portable.exe':'FC26SaveEditor-Setup.exe';
+  let destination=null;
+  if(portable){const p=await dialog.showSaveDialog(win,{title:'Save updated portable EXE under a new name',defaultPath:path.join(path.dirname(process.env.PORTABLE_EXECUTABLE_FILE),'FC26SaveEditor-'+release.version+'-Portable.exe')});if(p.canceled)return 'Update canceled.';destination=p.filePath;}
+  const result=await updater.download(release,name,app.getPath('temp'),percent=>{if(win&&!win.isDestroyed())win.webContents.send('update-progress',percent);});
+  if(portable){try{await fs.copyFile(result.file,destination,constants.COPYFILE_EXCL);}finally{await fs.rm(result.folder,{recursive:true,force:true});}await dialog.showMessageBox(win,{type:'info',title:'Update downloaded',message:'New portable version saved',detail:destination+'\nClose this version and launch the new file.'});return 'Portable update saved: '+destination;}
+  const install=await dialog.showMessageBox(win,{type:'question',title:'Install update',message:'Download verified. Install version '+release.version+' now?',detail:'The editor will close. Your original saves and backups are retained.',buttons:['Install and close','Not now'],defaultId:0,cancelId:1});
+  if(install.response!==0){await fs.rm(result.folder,{recursive:true,force:true});return 'Installation canceled.';}
+  const error=await shell.openPath(result.file);if(error)throw Error('Installer could not start: '+error);
+  setImmediate(()=>app.quit());return 'Installer started.';
+ });
  await win.loadFile('index.html');
 }
 app.whenReady().then(start).catch(e=>{dialog.showErrorBox('Startup error',String(e));app.quit();});

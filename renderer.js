@@ -52,5 +52,11 @@ $('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh(
 $('next').onclick=()=>run(async()=>{offset+=100;await refresh();});
 $('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=i.value;pending=await api.stage(table,row,values);for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
 $('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental copy? In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r)setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);});};
-$('backups').onclick=()=>run(()=>api.backups());$('updates').onclick=()=>run(()=>api.updates());
+$('backups').onclick=()=>run(()=>api.backups());
+function update(){if(dirty||pending){setStatus('Export any edits, then reopen the original or edited copy before updating.');return;}run(async()=>{setStatus('Checking for updates…');setStatus(await api.updates());});}
+$('updates').onclick=update;
+$('about').onclick=async()=>{if(working)return;let yes=false;await run(async()=>{yes=await api.about();});if(yes)update();};
+api.onUpdateRequest(update);
+api.onUpdateProgress(percent=>setStatus('Downloading update: '+percent+'%'));
+
 window.onbeforeunload=e=>{if(dirty||pending){e.returnValue=false;}};controls();

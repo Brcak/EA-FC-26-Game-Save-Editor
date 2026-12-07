@@ -1,13 +1,13 @@
 {
   "name": "ea-fc-26-game-save-editor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Offline FC 26 career save database editor",
   "author": "Brcak",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs test/*.test.cjs",
     "dist": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {
@@ -28,7 +28,8 @@
       "index.html",
       "renderer.js",
       "style.css",
-      "package.json"
+      "package.json",
+      "updater.cjs"
     ],
     "directories": {
       "output": "dist"

@@ -26,10 +26,22 @@ jobs:
             if ((Get-Item $p).Length -lt 100000) { throw "Invalid executable $p" }
             Get-FileHash $p -Algorithm SHA256
           }
+      - name: Generate update manifest
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $files = @{}
+          foreach ($name in @('FC26SaveEditor-Setup.exe','FC26SaveEditor-Portable.exe')) {
+            $p = "dist/$name"
+            $files[$name] = @{ sha256 = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower(); size = (Get-Item $p).Length }
+          }
+          @{version=$version; files=$files} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM dist/update-manifest.json
       - uses: actions/upload-artifact@v4
         with:
           name: FC26SaveEditor-Windows
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/update-manifest.json
           if-no-files-found: error
       - name: Publish preview release
         if: github.ref == 'refs/heads/main'
@@ -38,4 +50,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "preview-${{ github.run_number }}-${{ github.run_attempt }}"
-          gh release create $tag dist/FC26SaveEditor-Setup.exe dist/FC26SaveEditor-Portable.exe --target "${{ github.sha }}" --title "FC 26 Save Editor $tag" --notes "Experimental offline editor. Binary roundtrip tested; real career save loading not verified. Unsigned Windows x64 build." --prerelease
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $notes = "Version: $version" + [Environment]::NewLine + "Experimental offline editor. Binary roundtrip tested; real career save loading not verified. Unsigned Windows x64 build."
+          gh release create $tag dist/FC26SaveEditor-Setup.exe dist/FC26SaveEditor-Portable.exe dist/update-manifest.json --target "${{ github.sha }}" --title "FC 26 Save Editor v$version ($tag)" --notes $notes --prerelease

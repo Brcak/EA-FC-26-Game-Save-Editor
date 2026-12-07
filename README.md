@@ -18,3 +18,6 @@ Third-party dependency licenses remain bundled with the app.
 
 ### Quick player presets (v0.1.1)
 Select an existing player to see one-click overall and potential presets (70, 75, 80, 85, 90, 95, 99), plus independent skill-move and weak-foot stars (1–5). Each click stages only that field. Save edited copy exports the staged changes; the original remains untouched. Overall is a stored rating, not an automatic recalculation of every attribute, and the game may recalculate it. Presets appear only when the mapped player fields are present.
+
+### About → Update (v0.1.2)
+Use the native About > Update menu or toolbar Update button to check public GitHub releases, including previews. The installed edition downloads and verifies a SHA-256 release manifest before offering to launch the installer and close the app. Portable edition saves a new executable to a chosen path without overwriting the running file. Save your edits and reopen a save before updating; updates never silently run. Release checks require internet and unsigned installers may trigger SmartScreen. Checksums protect integrity but do not replace code signing. Older versions without this feature require a one-time manual installation from Releases.
