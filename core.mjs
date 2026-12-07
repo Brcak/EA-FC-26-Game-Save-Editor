@@ -5,7 +5,8 @@ import { copyFile, mkdir, rm, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import {buildRoster,ROSTER_TABLES} from './roster.mjs';
-let templatePromise;
+const templates=new Map();
+export function requireVersion(version){if(!['FC 26','FC 27'].includes(version))throw Error('Choose FC 26 or FC 27');return version;}
 
 export async function digest(file) {
   const hash = createHash('sha256');
@@ -34,16 +35,18 @@ export function convert(key, old, raw) {
   return String(raw);
 }
 export class Session {
-  constructor(){this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];this.roster=null;this.rosterWarning='';}
+  constructor(version='FC 26'){this.version=requireVersion(version);this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];this.roster=null;this.rosterWarning='';}
   async open(file) {
     this.source=await realpath(file);
+    const folderEdition=this.source.split(/[\\/]+/).find(x=>/^EA SPORTS FC (26|27)$/i.test(x));
+    if(folderEdition&&!folderEdition.toUpperCase().endsWith(this.version))throw Error('Save folder belongs to a different game. Select the matching edition.');
     const s=await stat(this.source);
     if(!s.isFile()||s.size>512*1024*1024) throw Error('Select a local save under 512 MB.');
     this.hash=await digest(this.source);this.tables=[];this.changes.clear();this.undoStack=[];this.redoStack=[];
     const result=await this.load('players');
-    try{const data=await readEaFile(this.source,{version:'FC 26',tables:ROSTER_TABLES});
-      templatePromise??=readTemplateDatabase({version:'FC 26',tables:['playernames','dcplayernames','teams']}).catch(()=>null);
-      this.roster=buildRoster(data,await templatePromise);
+    try{const data=await readEaFile(this.source,{version:this.version,tables:ROSTER_TABLES});
+      if(!templates.has(this.version))templates.set(this.version,readTemplateDatabase({version:this.version,tables:['playernames','dcplayernames','teams']}).catch(()=>null));
+      this.roster=buildRoster(data,await templates.get(this.version));
     }catch(e){this.rosterWarning='Roster lookup unavailable: '+e.message;}
     if(await digest(this.source)!==this.hash)throw Error('Source changed during open');
     if(!result.length) throw Error('No mapped player table found. Unsupported or encrypted save.');
@@ -53,7 +56,7 @@ export class Session {
     if(!this.source) throw Error('Open a save first');
     if(!/^[a-zA-Z0-9_]{1,100}$/.test(name)) throw Error('Invalid table name');
     if(await digest(this.source)!==this.hash) throw Error('Source changed; reopen it');
-    const data=await readEaFile(this.source,{version:'FC 26',tables:[name]});
+    const data=await readEaFile(this.source,{version:this.version,tables:[name]});
     this.tables=data.databases.flatMap((d,di)=>d.tables.map((t,ti)=>({di,ti,name:t.name,records:t.records})));
     return this.tables.map((t,i)=>({i,name:t.name,db:t.di,count:t.records.length}));
   }
@@ -123,7 +126,7 @@ export class Session {
     if(await digest(this.source)!==this.hash)throw Error('Source changed; reopen it');
     const changes=[...this.changes.values()];
     const names=[...new Set(changes.map(c=>c.table))];
-    const data=await readEaFile(this.source,{version:'FC 26',tables:names});
+    const data=await readEaFile(this.source,{version:this.version,tables:names});
     for(const c of changes){
       const r=data.databases[c.db]?.tables.find(t=>t.name===c.table)?.records[c.row];
       if(!r||r[c.field]!==c.old)throw Error('Source record mismatch');
@@ -136,7 +139,7 @@ export class Session {
     const temp=path.join(path.dirname(output),'.fc26-'+randomUUID()+'.tmp');
     try{
       await writeEaFile(backup,temp,data);
-      const check=await readEaFile(temp,{version:'FC 26',tables:names});
+      const check=await readEaFile(temp,{version:this.version,tables:names});
       for(const c of changes){
         const r=check.databases[c.db]?.tables.find(t=>t.name===c.table)?.records[c.row];
         if(!r||r[c.field]!==c.value)throw Error('Output verification failed: '+c.field);

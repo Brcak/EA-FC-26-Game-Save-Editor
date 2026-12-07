@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {convert,editable,Session,digest} from '../core.mjs';
+import {convert,editable,Session,digest,requireVersion} from '../core.mjs';
 import {readTemplateDatabase} from 'eafc-db-kit';
 import {mkdtemp,rm,access} from 'node:fs/promises';
 import path from 'node:path';
@@ -31,3 +31,5 @@ test('one-click presets stage independently and enforce star bounds',()=>{
  for(const key of ['skillmoves','weakfootabilitytypecode'])for(const n of [0,6,1.5])assert.throws(()=>s.stage(0,0,{[key]:String(n)}));
  assert.equal(s.stage(0,0,{overallrating:'80'}),3);
 });
+
+test('edition validation and FC 27 bundled binary roundtrip',async()=>{assert.throws(()=>requireVersion('FC 99'));assert.equal(new Session('FC 27').version,'FC 27');const dir=await mkdtemp(path.join(os.tmpdir(),'fc27-editor-'));try{const entry=fileURLToPath(import.meta.resolve('eafc-db-kit'));let folder=path.dirname(entry),source;for(let i=0;i<5;i++){const candidate=path.join(folder,'templates','FC 27','fifa_ng_db.db');try{await access(candidate);source=candidate;break;}catch{}folder=path.dirname(folder);}assert.ok(source,'FC 27 bundled template not found');const s=new Session('FC 27');const tables=await s.open(source);assert.ok(tables.some(t=>t.count>0));const idx=tables.find(t=>t.count>0).i;const row=s.row(idx,0);assert.ok(Number.isInteger(row.overallrating.value));const next=row.overallrating.value===99?98:99;s.stage(idx,0,{overallrating:String(next)});const original=await digest(source);const dest=path.join(dir,'edited.db');await s.save(dest,path.join(dir,'backups'));const check=new Session('FC 27');await check.open(dest);assert.equal(check.row(idx,0).overallrating.value,next);assert.equal(await digest(source),original);}finally{await rm(dir,{recursive:true,force:true});}});

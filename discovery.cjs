@@ -1,8 +1,10 @@
 'use strict';
 const fs=require('node:fs/promises');
 const path=require('node:path');
-function candidateFolders({home,documents,localAppData,oneDrive,lastFolder}){
- const roots=[localAppData&&path.join(localAppData,'EA SPORTS FC 26','settings'),home&&path.join(home,'AppData','Local','EA SPORTS FC 26','settings'),documents&&path.join(documents,'EA SPORTS FC 26','settings'),documents&&path.join(documents,'FC 26','settings'),oneDrive&&path.join(oneDrive,'Documents','EA SPORTS FC 26','settings'),oneDrive&&path.join(oneDrive,'Documents','FC 26','settings'),lastFolder].filter(Boolean);
+function candidateFolders({home,documents,localAppData,oneDrive,lastFolder,version='FC 26'}){
+ if(!['FC 26','FC 27'].includes(version))throw Error('Unsupported game version');
+ const game='EA SPORTS '+version;
+ const roots=[localAppData&&path.join(localAppData,game,'settings'),home&&path.join(home,'AppData','Local',game,'settings'),documents&&path.join(documents,game,'settings'),documents&&path.join(documents,version,'settings'),oneDrive&&path.join(oneDrive,'Documents',game,'settings'),oneDrive&&path.join(oneDrive,'Documents',version,'settings'),lastFolder].filter(Boolean);
  return [...new Set(roots.map(x=>path.resolve(x)))];
 }
 function saveName(name){return /^(Career|CmMgr|CmPlr|CmPlayer|Squads)/i.test(name)&&!/(\.bak|\.tmp|\.json|\.log|\.ini|\.exe|\.zip|\.txt|\.xml)$/i.test(name);}

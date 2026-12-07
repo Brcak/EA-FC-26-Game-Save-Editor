@@ -7,17 +7,17 @@ function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{
  busy=true;try{return await fn(...args);}finally{busy=false;}
 });}
 async function start(){
- const {Session}=await import('./core.mjs');session=new Session();
+ const {Session,requireVersion}=await import('./core.mjs');session=new Session();
  win=new BrowserWindow({width:1200,height:820,minWidth:850,minHeight:600,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  const discovery=require('./discovery.cjs');
  const prefsPath=path.join(app.getPath('userData'),'save-location.json');
- let lastFolder,detected=[];
- try{const p=JSON.parse(await require('node:fs/promises').readFile(prefsPath,'utf8'));if(typeof p.lastFolder==='string'&&path.isAbsolute(p.lastFolder))lastFolder=p.lastFolder;}catch{}
- async function openFile(file){const next=new Session();const tables=await next.open(file);session=next;lastFolder=path.dirname(session.source);try{await require('node:fs/promises').mkdir(path.dirname(prefsPath),{recursive:true});await require('node:fs/promises').writeFile(prefsPath,JSON.stringify({lastFolder}));}catch{}return {file:session.source,tables};}
- handle('discover',async()=>{detected=await discovery.discover(discovery.candidateFolders({home:app.getPath('home'),documents:app.getPath('documents'),localAppData:process.env.LOCALAPPDATA,oneDrive:process.env.OneDrive,lastFolder}));return detected;});
- handle('openDetected',async index=>{if(!Number.isInteger(index)||!detected[index])throw Error('Invalid detected save');return openFile(detected[index].file);});
- handle('open',async()=>{const p=await dialog.showOpenDialog(win,{properties:['openFile'],defaultPath:lastFolder||path.join(process.env.LOCALAPPDATA||app.getPath('home'),'EA SPORTS FC 26','settings')});if(p.canceled)return null;return openFile(p.filePaths[0]);});
+ let lastFolders={},detected=[],detectedVersion='FC 26';
+ try{const p=JSON.parse(await require('node:fs/promises').readFile(prefsPath,'utf8'));for(const v of ['FC 26','FC 27']){const folder=p.lastFolders?.[v]??(v==='FC 26'?p.lastFolder:null);if(typeof folder==='string'&&path.isAbsolute(folder))lastFolders[v]=folder;}}catch{}
+ async function openFile(file,version){const next=new Session(requireVersion(version));const tables=await next.open(file);session=next;lastFolders[version]=path.dirname(session.source);try{await require('node:fs/promises').mkdir(path.dirname(prefsPath),{recursive:true});await require('node:fs/promises').writeFile(prefsPath,JSON.stringify({lastFolders}));}catch{}return {file:session.source,tables,version};}
+ handle('discover',async(version='FC 26')=>{detectedVersion=requireVersion(version);detected=await discovery.discover(discovery.candidateFolders({version,home:app.getPath('home'),documents:app.getPath('documents'),localAppData:process.env.LOCALAPPDATA,oneDrive:process.env.OneDrive,lastFolder:lastFolders[version]}));return detected;});
+ handle('openDetected',async index=>{if(!Number.isInteger(index)||!detected[index])throw Error('Invalid detected save');return openFile(detected[index].file,detectedVersion);});
+ handle('open',async(version='FC 26')=>{requireVersion(version);const p=await dialog.showOpenDialog(win,{title:'Open '+version+' save',properties:['openFile'],defaultPath:lastFolders[version]||path.join(process.env.LOCALAPPDATA||app.getPath('home'),'EA SPORTS '+version,'settings')});if(p.canceled)return null;return openFile(p.filePaths[0],version);});
  handle('bulk',async(...args)=>session.bulk(...args));
  handle('history',()=>session.history());
  handle('undo',()=>session.undo());
@@ -35,9 +35,9 @@ async function start(){
  const requestUpdate=()=>{if(win&&!win.isDestroyed())win.webContents.send('update-request');};
  Menu.setApplicationMenu(Menu.buildFromTemplate([
  {label:'File',submenu:[{role:'quit'}]},
- {label:'About',submenu:[{label:'Update',click:requestUpdate},{label:'About FC 26 Save Editor',click:()=>dialog.showMessageBox(win,{type:'info',title:'About',message:'FC 26 Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['OK']})}]}
+ {label:'About',submenu:[{label:'Update',click:requestUpdate},{label:'About EA FC Save Editor',click:()=>dialog.showMessageBox(win,{type:'info',title:'About',message:'EA FC Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['OK']})}]}
  ]));
- handle('about',async()=>{const r=await dialog.showMessageBox(win,{type:'info',title:'About FC 26 Save Editor',message:'FC 26 Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['Update','Close'],defaultId:0,cancelId:1});return r.response===0;});
+ handle('about',async()=>{const r=await dialog.showMessageBox(win,{type:'info',title:'About EA FC Save Editor',message:'EA FC Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['Update','Close'],defaultId:0,cancelId:1});return r.response===0;});
  handle('updates',async()=>{
   const current=app.getVersion();
   const release=await updater.check(current);

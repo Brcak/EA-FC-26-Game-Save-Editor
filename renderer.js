@@ -2,8 +2,10 @@
 const $=id=>document.getElementById(id), api=window.editor;
 let loaded=false,table=0,row=-1,offset=0,total=0,pending=0,dirty=false,working=false;
 let selected=new Set(),pageIds=[],tableNames=[],found=[],undoable=false,redoable=false,clubInfo=null,club=null;
+let activeVersion=null;
+const edition=()=>$('edition').value;
 const setStatus=s=>$('status').textContent=s;
-function controls(){for(const b of document.querySelectorAll('button'))b.disabled=working;
+function controls(){for(const b of document.querySelectorAll('button'))b.disabled=working;$('edition').disabled=working;
  $('save').disabled=working||!pending;$('stage').disabled=working||row<0;$('prev').disabled=working||offset===0;$('next').disabled=working||offset+100>=total;
  for(const id of ['load','search','tables','custom'])$(id).disabled=working||!loaded;
  for(const b of document.querySelectorAll('[data-table]'))b.disabled=working||!loaded;
@@ -55,16 +57,17 @@ async function refresh(){if(!$('tables').options.length){$('rows').textContent='
  for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing '+(r.name||'row '+row));});};if(tableNames[table]==='players'){const wrap=document.createElement('div');wrap.className='record-line';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select player row '+r.i);check.checked=selected.has(r.i);check.onchange=()=>{if(check.checked){if(selected.size>=1000){check.checked=false;setStatus('Select up to 1000 players');return;}selected.add(r.i);}else selected.delete(r.i);controls();};wrap.append(check,b);$('rows').append(wrap);}else $('rows').append(b);}
 }
 function canOpen(){return abandon()&&(!pending||confirm('Discard staged changes and open another save?'));}
-async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;$('info').textContent=r.file;setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus('Save opened. Choose a player or database record.');}
-$('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open()));};
+async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;activeVersion=r.version;$('info').textContent=r.version+' • '+r.file;setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus('Save opened. Choose a player or database record.');}
+$('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open(edition())));};
 $('openFound').onclick=()=>{if(canOpen())run(async()=>opened(await api.openDetected(Number($('foundSaves').value))));};
 $('closeFinder').onclick=()=>$('saveFinder').hidden=true;
-async function findSaves(initial=false){await run(async()=>{setStatus('Scanning common FC 26 save folders…');found=await api.discover();$('foundSaves').replaceChildren();for(const [i,s] of found.entries()){const o=document.createElement('option');o.value=i;o.textContent=s.name+' • '+new Date(s.modified).toLocaleString()+' • '+s.file;$('foundSaves').append(o);}
+async function findSaves(initial=false){await run(async()=>{setStatus('Scanning common '+edition()+' save folders…');found=await api.discover(edition());$('foundSaves').replaceChildren();for(const [i,s] of found.entries()){const o=document.createElement('option');o.value=i;o.textContent=s.name+' • '+new Date(s.modified).toLocaleString()+' • '+s.file;$('foundSaves').append(o);}
  $('saveFinder').hidden=!found.length;$('finderInfo').textContent=found.length+' possible save files found. Select one; format is validated when opened.';
  if(found.length)setStatus('Found '+found.length+' possible saves. Select one or Browse.');
- else{setStatus('No saves detected. Browse to a local save manually.');if(initial||canOpen())await opened(await api.open());}
+ else{setStatus('No saves detected. Browse to a local save manually.');if(initial||canOpen())await opened(await api.open(edition()));}
  });}
 $('detect').onclick=()=>findSaves();
+$('edition').onchange=()=>{found=[];$('foundSaves').replaceChildren();$('saveFinder').hidden=true;controls();findSaves();};
 function bulkValues(){const star=['skillmoves','weakfootabilitytypecode'].includes($('bulkField').value);$('bulkValue').replaceChildren();for(const n of star?[1,2,3,4,5]:ratings){const o=document.createElement('option');o.value=n;o.textContent=star?'★'.repeat(n):String(n);$('bulkValue').append(o);}}
 $('bulkField').onchange=bulkValues;bulkValues();
 $('selectPage').onclick=()=>run(async()=>{for(const i of pageIds){if(selected.size>=1000)break;selected.add(i);}await refresh();});
@@ -79,7 +82,7 @@ $('search').onkeydown=e=>{if(e.key==='Enter')run(async()=>{offset=0;await refres
 $('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
 $('next').onclick=()=>run(async()=>{offset+=100;await refresh();});
 $('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=i.value;pending=await api.stage(table,row,values);for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
-$('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental copy? In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r)setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);});};
+$('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental '+activeVersion+' copy? Confirm this is the correct game edition. In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r)setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);});};
 $('backups').onclick=()=>run(()=>api.backups());
 function update(){if(dirty||pending){setStatus('Export any edits, then reopen the original or edited copy before updating.');return;}run(async()=>{setStatus('Checking for updates…');setStatus(await api.updates());});}
 $('updates').onclick=update;
