@@ -6,14 +6,41 @@ function controls(){for(const b of document.querySelectorAll('button'))b.disable
  $('save').disabled=working||!pending;$('stage').disabled=working||row<0;$('prev').disabled=working||offset===0;$('next').disabled=working||offset+100>=total;
  for(const id of ['load','search','tables','custom'])$(id).disabled=working||!loaded;
  for(const b of document.querySelectorAll('[data-table]'))b.disabled=working||!loaded;
+ for(const b of $('presets').querySelectorAll('button'))b.disabled=working||row<0;
 }
 async function run(fn){if(working)return;working=true;document.body.classList.add('busy');controls();try{await fn();}catch(e){setStatus('Error: '+e.message);}finally{working=false;document.body.classList.remove('busy');controls();}}
 function abandon(){return !dirty||confirm('Discard unstaged field changes?');}
-function resetRow(){row=-1;dirty=false;$('fields').textContent='Select a record.';}
+function resetRow(){row=-1;dirty=false;$('fields').textContent='Select a record.';$('presets').replaceChildren();$('presets').hidden=true;}
 function setTables(t){$('tables').replaceChildren();for(const x of t){const o=document.createElement('option');o.value=x.i;o.textContent=x.name+' • DB '+x.db+' • '+x.count+' rows';$('tables').append(o);}table=0;offset=0;resetRow();}
+const ratings=[70,75,80,85,90,95,99];
+const presetGroups=[['overallrating','Overall rating',ratings,false],['potential','Potential',ratings,false],['skillmoves','Skill moves',[1,2,3,4,5],true],['weakfootabilitytypecode','Weak foot',[1,2,3,4,5],true]];
+function markPresets(){for(const b of $('presets').querySelectorAll('button')){const input=Array.from($('fields').querySelectorAll('input')).find(i=>i.dataset.field===b.dataset.field);b.setAttribute('aria-pressed',String(input?.dataset.initial===b.dataset.value));}}
+function renderPresets(fields){
+ const root=$('presets');root.replaceChildren();root.hidden=true;
+ if(!Object.hasOwn(fields,'playerid')||!Object.hasOwn(fields,'overallrating'))return;
+ for(const [field,label,values,stars] of presetGroups){
+  if(!fields[field]?.editable||typeof fields[field].value!=='number')continue;
+  const group=document.createElement('div');group.className='preset-group';
+  const heading=document.createElement('h3');heading.textContent=label;group.append(heading);
+  const line=document.createElement('div');line.className='preset-line';
+  for(const n of values){
+   const b=document.createElement('button');b.dataset.field=field;b.dataset.value=String(n);
+   b.textContent=stars?'★'.repeat(n):String(n);b.title=label+' '+n;b.setAttribute('aria-label',label+' '+n+(stars?' stars':''));
+   b.onclick=()=>run(async()=>{
+    const input=Array.from($('fields').querySelectorAll('input')).find(i=>i.dataset.field===field);
+    if(!input||input.disabled||row<0)throw Error('Select an editable player');
+    pending=await api.stage(table,row,{[field]:String(n)});
+    input.value=String(n);input.dataset.initial=input.value;
+    dirty=Array.from($('fields').querySelectorAll('input:not(:disabled)')).some(i=>i.value!==i.dataset.initial);
+    markPresets();await refresh();setStatus(label+' set to '+n+' • '+pending+' staged fields • Save edited copy to export');
+   });line.append(b);
+  }group.append(line);root.append(group);
+ }
+ root.hidden=!root.childElementCount;markPresets();
+}
 async function refresh(){if(!$('tables').options.length){$('rows').textContent='Table not present in this save.';total=0;$('count').textContent='0 records';return;}
  const data=await api.page(table,$('search').value,offset);total=data.total;$('count').textContent=total? (offset+1)+'–'+Math.min(total,offset+100)+' / '+total:'0 records';$('rows').replaceChildren();
- for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}setStatus('Editing row '+row);});};$('rows').append(b);}
+ for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing row '+row);});};$('rows').append(b);}
 }
 $('open').onclick=()=>{if(!abandon()||(pending&&!confirm('Discard staged changes and open another save?')))return;run(async()=>{const r=await api.open();if(!r)return;loaded=true;pending=0;$('info').textContent=r.file;setTables(r.tables);$('search').value='';await refresh();setStatus('Save opened. Choose a player or database record.');});};
 async function load(name){if(!loaded||!abandon())return;await run(async()=>{setTables(await api.load(name));$('search').value='';await refresh();setStatus('Loaded '+name+' • '+pending+' staged fields');});}
@@ -23,7 +50,7 @@ $('tables').onchange=()=>{if(!abandon()){$('tables').value=table;return;}run(asy
 $('search').onkeydown=e=>{if(e.key==='Enter')run(async()=>{offset=0;await refresh();});};
 $('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
 $('next').onclick=()=>run(async()=>{offset+=100;await refresh();});
-$('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=i.value;pending=await api.stage(table,row,values);for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
+$('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=i.value;pending=await api.stage(table,row,values);for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
 $('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental copy? In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r)setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);});};
 $('backups').onclick=()=>run(()=>api.backups());$('updates').onclick=()=>run(()=>api.updates());
 window.onbeforeunload=e=>{if(dirty||pending){e.returnValue=false;}};controls();

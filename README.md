@@ -15,3 +15,6 @@ Overall, potential, attributes and other mapped fields are editable if present. 
 Node 24+, npm install, npm test, npm start. On Windows, npm run dist builds the installer and portable EXE. CI includes a bundled database roundtrip, but real career saves must be tested separately. No telemetry. Unsigned builds may trigger SmartScreen.
 
 Third-party dependency licenses remain bundled with the app.
+
+### Quick player presets (v0.1.1)
+Select an existing player to see one-click overall and potential presets (70, 75, 80, 85, 90, 95, 99), plus independent skill-move and weak-foot stars (1–5). Each click stages only that field. Save edited copy exports the staged changes; the original remains untouched. Overall is a stored rating, not an automatic recalculation of every attribute, and the game may recalculate it. Presets appear only when the mapped player fields are present.
