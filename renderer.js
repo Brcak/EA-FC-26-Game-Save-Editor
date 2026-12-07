@@ -14,10 +14,10 @@ function controls(){for(const b of document.querySelectorAll('button'))b.disable
  $('clubFilter').disabled=working||!clubInfo?.clubs.length;$('myClub').disabled=working||clubInfo?.careerId==null;
  $('selectedCount').textContent=selected.size+' selected';$('bulkPanel').hidden=tableNames[table]!=='players';
 }
-async function run(fn){if(working)return;working=true;document.body.classList.add('busy');controls();try{await fn();}catch(e){setStatus('Error: '+e.message);}finally{try{const h=await api.history();undoable=h.undo;redoable=h.redo;pending=h.pending;}catch{}working=false;document.body.classList.remove('busy');controls();}}
+async function run(fn,showError=false){if(working)return;working=true;document.body.classList.add('busy');controls();try{await fn();}catch(e){const message='Error: '+e.message;setStatus(message);if(showError)alert(message);}finally{try{const h=await api.history();undoable=h.undo;redoable=h.redo;pending=h.pending;}catch{}working=false;document.body.classList.remove('busy');controls();}}
 function abandon(){return !dirty||confirm('Discard unstaged field changes?');}
 function resetRow(){row=-1;dirty=false;$('fields').textContent='Select a record.';$('presets').replaceChildren();$('presets').hidden=true;}
-function setTables(t){club=null;clubInfo=null;$('clubPanel').hidden=true;tableNames=t.map(x=>x.name);selected.clear();pageIds=[];$('tables').replaceChildren();for(const x of t){const o=document.createElement('option');o.value=x.i;o.textContent=x.name+' • DB '+x.db+' • '+x.count+' rows';$('tables').append(o);}table=0;offset=0;resetRow();}
+function setTables(t){club=null;clubInfo=null;$('clubPanel').hidden=true;tableNames=t.map(x=>x.name);selected.clear();pageIds=[];$('tables').replaceChildren();for(const x of t){const o=document.createElement('option');o.value=x.i;o.textContent=x.name+' • DB '+x.db+' • '+x.count+' rows';$('tables').append(o);}table=(t.find(x=>x.hasPlayers)||t.find(x=>x.count>0)||t[0])?.i??0;$('tables').value=String(table);offset=0;resetRow();}
 const ratings=[70,75,80,85,90,95,99];
 const presetGroups=[['overallrating','Overall rating',ratings,false],['potential','Potential',ratings,false],['skillmoves','Skill moves',[1,2,3,4,5],true],['weakfootabilitytypecode','Weak foot',[1,2,3,4,5],true]];
 function markPresets(){for(const b of $('presets').querySelectorAll('button')){const input=Array.from($('fields').querySelectorAll('input')).find(i=>i.dataset.field===b.dataset.field);b.setAttribute('aria-pressed',String(input?.dataset.initial===b.dataset.value));}}
@@ -57,13 +57,13 @@ async function refresh(){if(!$('tables').options.length){$('rows').textContent='
  for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing '+(r.name||'row '+row));});};if(tableNames[table]==='players'){const wrap=document.createElement('div');wrap.className='record-line';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select player row '+r.i);check.checked=selected.has(r.i);check.onchange=()=>{if(check.checked){if(selected.size>=1000){check.checked=false;setStatus('Select up to 1000 players');return;}selected.add(r.i);}else selected.delete(r.i);controls();};wrap.append(check,b);$('rows').append(wrap);}else $('rows').append(b);}
 }
 function canOpen(){return abandon()&&(!pending||confirm('Discard staged changes and open another save?'));}
-async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;activeVersion=r.version;$('info').textContent=r.version+' • '+r.file;setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus('Save opened. Choose a player or database record.');}
-$('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open(edition())));};
-$('openFound').onclick=()=>{if(canOpen())run(async()=>opened(await api.openDetected(Number($('foundSaves').value))));};
+async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;activeVersion=r.version;$('info').textContent=r.version+' • '+r.file;setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus('Save opened. '+total+' visible records. '+(total?'Select a player to edit.':'Select All players or another database.'));}
+$('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open(edition())),true);};
+$('openFound').onclick=()=>{if(canOpen())run(async()=>opened(await api.openDetected(Number($('foundSaves').value))),true);};
 $('closeFinder').onclick=()=>$('saveFinder').hidden=true;
 async function findSaves(initial=false){await run(async()=>{setStatus('Scanning common '+edition()+' save folders…');found=await api.discover(edition());$('foundSaves').replaceChildren();for(const [i,s] of found.entries()){const o=document.createElement('option');o.value=i;o.textContent=s.name+' • '+new Date(s.modified).toLocaleString()+' • '+s.file;$('foundSaves').append(o);}
- $('saveFinder').hidden=!found.length;$('finderInfo').textContent=found.length+' possible save files found. Select one; format is validated when opened.';
- if(found.length)setStatus('Found '+found.length+' possible saves. Select one or Browse.');
+ $('saveFinder').hidden=!found.length;$('finderInfo').textContent=found.length+' possible save files found. Discovery does not load data. Select a file and click Open selected.';
+ if(found.length)setStatus('Found '+found.length+' possible saves. Select a file, then click Open selected to decode it.');
  else{setStatus('No saves detected. Browse to a local save manually.');if(initial||canOpen())await opened(await api.open(edition()));}
  });}
 $('detect').onclick=()=>findSaves();

@@ -34,6 +34,9 @@ export function convert(key, old, raw) {
   if (String(raw).length>1024) throw Error('Text too long');
   return String(raw);
 }
+export function populatedPlayerTables(tables){
+ return tables.filter(t=>t.name==='players'&&t.records.some(r=>Number.isSafeInteger(r.playerid)&&r.playerid>0&&Number.isSafeInteger(r.overallrating)&&r.overallrating>=1&&r.overallrating<=99));
+}
 export class Session {
   constructor(version='FC 26'){this.version=requireVersion(version);this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];this.roster=null;this.rosterWarning='';}
   async open(file) {
@@ -43,14 +46,15 @@ export class Session {
     const s=await stat(this.source);
     if(!s.isFile()||s.size>512*1024*1024) throw Error('Select a local save under 512 MB.');
     this.hash=await digest(this.source);this.tables=[];this.changes.clear();this.undoStack=[];this.redoStack=[];
-    const result=await this.load('players');
+    let result;
+    try{result=await this.load('players');}catch(e){throw Error(this.version+' save found, but could not decode player data ['+(e.code||'READ_FAILED')+']: '+e.message,{cause:e});}
+    if(!populatedPlayerTables(this.tables).length)throw Error(this.version+' save found, but no populated, mapped player table with valid player IDs and ratings was decoded. Verify the edition and send a copy of the save for compatibility testing.');
     try{const data=await readEaFile(this.source,{version:this.version,tables:ROSTER_TABLES});
       if(!templates.has(this.version))templates.set(this.version,readTemplateDatabase({version:this.version,tables:['playernames','dcplayernames','teams']}).catch(()=>null));
       this.roster=buildRoster(data,await templates.get(this.version));
     }catch(e){this.rosterWarning='Roster lookup unavailable: '+e.message;}
     if(await digest(this.source)!==this.hash)throw Error('Source changed during open');
-    if(!result.length) throw Error('No mapped player table found. Unsupported or encrypted save.');
-    return result;
+    return result.map(t=>({...t,hasPlayers:populatedPlayerTables([this.tables[t.i]]).length>0}));
   }
   async load(name) {
     if(!this.source) throw Error('Open a save first');
