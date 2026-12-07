@@ -1,0 +1,29 @@
+'use strict';
+const $=id=>document.getElementById(id), api=window.editor;
+let loaded=false,table=0,row=-1,offset=0,total=0,pending=0,dirty=false,working=false;
+const setStatus=s=>$('status').textContent=s;
+function controls(){for(const b of document.querySelectorAll('button'))b.disabled=working;
+ $('save').disabled=working||!pending;$('stage').disabled=working||row<0;$('prev').disabled=working||offset===0;$('next').disabled=working||offset+100>=total;
+ for(const id of ['load','search','tables','custom'])$(id).disabled=working||!loaded;
+ for(const b of document.querySelectorAll('[data-table]'))b.disabled=working||!loaded;
+}
+async function run(fn){if(working)return;working=true;document.body.classList.add('busy');controls();try{await fn();}catch(e){setStatus('Error: '+e.message);}finally{working=false;document.body.classList.remove('busy');controls();}}
+function abandon(){return !dirty||confirm('Discard unstaged field changes?');}
+function resetRow(){row=-1;dirty=false;$('fields').textContent='Select a record.';}
+function setTables(t){$('tables').replaceChildren();for(const x of t){const o=document.createElement('option');o.value=x.i;o.textContent=x.name+' • DB '+x.db+' • '+x.count+' rows';$('tables').append(o);}table=0;offset=0;resetRow();}
+async function refresh(){if(!$('tables').options.length){$('rows').textContent='Table not present in this save.';total=0;$('count').textContent='0 records';return;}
+ const data=await api.page(table,$('search').value,offset);total=data.total;$('count').textContent=total? (offset+1)+'–'+Math.min(total,offset+100)+' / '+total:'0 records';$('rows').replaceChildren();
+ for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key;const i=document.createElement('input');i.value=String(info.value??'');i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}setStatus('Editing row '+row);});};$('rows').append(b);}
+}
+$('open').onclick=()=>{if(!abandon()||(pending&&!confirm('Discard staged changes and open another save?')))return;run(async()=>{const r=await api.open();if(!r)return;loaded=true;pending=0;$('info').textContent=r.file;setTables(r.tables);$('search').value='';await refresh();setStatus('Save opened. Choose a player or database record.');});};
+async function load(name){if(!loaded||!abandon())return;await run(async()=>{setTables(await api.load(name));$('search').value='';await refresh();setStatus('Loaded '+name+' • '+pending+' staged fields');});}
+for(const b of document.querySelectorAll('[data-table]'))b.onclick=()=>load(b.dataset.table);
+$('load').onclick=()=>load($('custom').value.trim());
+$('tables').onchange=()=>{if(!abandon()){$('tables').value=table;return;}run(async()=>{table=Number($('tables').value);offset=0;resetRow();await refresh();});};
+$('search').onkeydown=e=>{if(e.key==='Enter')run(async()=>{offset=0;await refresh();});};
+$('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
+$('next').onclick=()=>run(async()=>{offset+=100;await refresh();});
+$('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=i.value;pending=await api.stage(table,row,values);for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
+$('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental copy? In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r)setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);});};
+$('backups').onclick=()=>run(()=>api.backups());$('updates').onclick=()=>run(()=>api.updates());
+window.onbeforeunload=e=>{if(dirty||pending){e.returnValue=false;}};controls();

@@ -1,0 +1,41 @@
+name: Windows EXE
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run dist
+      - name: Verify executable outputs
+        shell: pwsh
+        run: |
+          foreach ($name in @('FC26SaveEditor-Setup.exe','FC26SaveEditor-Portable.exe')) {
+            $p = "dist/$name"
+            if (!(Test-Path $p)) { throw "Missing $p" }
+            if ((Get-Item $p).Length -lt 100000) { throw "Invalid executable $p" }
+            Get-FileHash $p -Algorithm SHA256
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FC26SaveEditor-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: Publish preview release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "preview-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create $tag dist/FC26SaveEditor-Setup.exe dist/FC26SaveEditor-Portable.exe --target "${{ github.sha }}" --title "FC 26 Save Editor $tag" --notes "Experimental offline editor. Binary roundtrip tested; real career save loading not verified. Unsigned Windows x64 build." --prerelease

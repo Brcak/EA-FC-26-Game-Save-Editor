@@ -1,5 +1,17 @@
 # EA FC 26 Game Save Editor
 
-Unofficial Windows desktop editor for offline PC Career Mode saves. Uses eafc-db-kit (MIT) to read and write mapped database tables. Always close the game, back up saves and test edited copies. In-game compatibility is experimental. Console encrypted saves and online modes are not supported.
+Unofficial Windows x64 desktop editor for offline PC Manager and Player Career database records. Built with Electron and [eafc-db-kit](https://github.com/ViniMacacari/eafc-db-kit) (MIT).
 
-Windows builds: [Actions](https://github.com/Brcak/EA-FC-26-Game-Save-Editor/actions) and [Releases](https://github.com/Brcak/EA-FC-26-Game-Save-Editor/releases).
+## Downloads
+- [Windows releases](https://github.com/Brcak/EA-FC-26-Game-Save-Editor/releases)
+- [Windows CI builds](https://github.com/Brcak/EA-FC-26-Game-Save-Editor/actions)
+
+## Use
+Close FC 26 and disable cloud sync temporarily if needed. Open a local, extensionless career save (often named Career* or CmMgrC*) or a squad file. Select Players or another database table. Search by player ID or any displayed field, select a row and edit supported scalar fields. Click Stage changes, then Save edited copy. Choose a NEW filename. The app verifies the source hash, makes a backup, writes a temporary output and re-reads edited fields before publishing the copy. Keep the original and test the copy in-game.
+
+Overall, potential, attributes and other mapped fields are editable if present. Career finance and contract table editing is experimental: individual fields may be absent or mirrored elsewhere. No one-click transfers, player creation, console decryption, online modes, anti-cheat interaction or guaranteed in-game compatibility. An edited database passing a binary roundtrip does not establish that the game accepts the save. Only use offline saves you own.
+
+## Development
+Node 24+, npm install, npm test, npm start. On Windows, npm run dist builds the installer and portable EXE. CI includes a bundled database roundtrip, but real career saves must be tested separately. No telemetry. Unsigned builds may trigger SmartScreen.
+
+Third-party dependency licenses remain bundled with the app.
