@@ -32,12 +32,12 @@ export function convert(key, old, raw) {
   return String(raw);
 }
 export class Session {
-  constructor(){this.source=null;this.hash=null;this.tables=[];this.changes=new Map();}
+  constructor(){this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];}
   async open(file) {
     this.source=await realpath(file);
     const s=await stat(this.source);
     if(!s.isFile()||s.size>512*1024*1024) throw Error('Select a local save under 512 MB.');
-    this.hash=await digest(this.source);this.tables=[];this.changes.clear();
+    this.hash=await digest(this.source);this.tables=[];this.changes.clear();this.undoStack=[];this.redoStack=[];
     const result=await this.load('players');
     if(!result.length) throw Error('No mapped player table found. Unsupported or encrypted save.');
     return result;
@@ -67,15 +67,37 @@ export class Session {
       }total++;
     }return {rows,total};
   }
-  stage(table,row,values){
+  prepare(table,row,values){
     const t=this.tables[table],r=t?.records[row];if(!r)throw Error('Invalid row');
     const pending=[];
     for(const [field,raw] of Object.entries(values)){
       if(!Object.hasOwn(r,field))throw Error('Unknown field');
       const value=convert(field,r[field],raw);pending.push([this.key(t,row,field),{db:t.di,table:t.name,row,field,value,old:r[field]}]);
     }
-    for(const [key,c] of pending){if(c.value===c.old)this.changes.delete(key);else this.changes.set(key,c);}
+    return pending;
+  }
+  apply(pending){
+    const delta=[];
+    for(const [key,c] of pending){
+      const before=this.changes.get(key),after=c.value===c.old?undefined:c;
+      if(before?.value===after?.value)continue;
+      delta.push({key,before,after});
+      if(after)this.changes.set(key,after);else this.changes.delete(key);
+    }
+    if(delta.length){this.undoStack.push(delta);if(this.undoStack.length>100)this.undoStack.shift();this.redoStack=[];}
     return this.changes.size;
+  }
+  stage(table,row,values){return this.apply(this.prepare(table,row,values));}
+  history(){return {pending:this.changes.size,undo:this.undoStack.length>0,redo:this.redoStack.length>0};}
+  undo(){const delta=this.undoStack.pop();if(delta){for(const {key,before} of delta){if(before)this.changes.set(key,before);else this.changes.delete(key);}this.redoStack.push(delta);}return this.history();}
+  redo(){const delta=this.redoStack.pop();if(delta){for(const {key,after} of delta){if(after)this.changes.set(key,after);else this.changes.delete(key);}this.undoStack.push(delta);}return this.history();}
+  bulk(table,rows,field,value){
+    const t=this.tables[table];
+    if(!t||t.name!=='players'||!['overallrating','potential','skillmoves','weakfootabilitytypecode'].includes(field))throw Error('Bulk presets require the players table and a supported field');
+    if(!Array.isArray(rows)||rows.length<1||rows.length>1000||rows.some(i=>!Number.isInteger(i)))throw Error('Select 1–1000 players');
+    const pending=[];
+    for(const row of new Set(rows)){const r=t.records[row];if(!r||typeof r.playerid!=='number'||typeof r[field]!=='number')throw Error('Selected row is not a compatible player');pending.push(...this.prepare(table,row,{[field]:value}));}
+    return this.apply(pending);
   }
   async save(output,backupDir){
     if(!this.source||!this.changes.size)throw Error('No staged changes');

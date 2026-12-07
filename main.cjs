@@ -10,7 +10,18 @@ async function start(){
  const {Session}=await import('./core.mjs');session=new Session();
  win=new BrowserWindow({width:1200,height:820,minWidth:850,minHeight:600,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
- handle('open',async()=>{const p=await dialog.showOpenDialog(win,{properties:['openFile']});if(p.canceled)return null;const next=new Session();const tables=await next.open(p.filePaths[0]);session=next;return {file:session.source,tables};});
+ const discovery=require('./discovery.cjs');
+ const prefsPath=path.join(app.getPath('userData'),'save-location.json');
+ let lastFolder,detected=[];
+ try{const p=JSON.parse(await require('node:fs/promises').readFile(prefsPath,'utf8'));if(typeof p.lastFolder==='string'&&path.isAbsolute(p.lastFolder))lastFolder=p.lastFolder;}catch{}
+ async function openFile(file){const next=new Session();const tables=await next.open(file);session=next;lastFolder=path.dirname(session.source);try{await require('node:fs/promises').mkdir(path.dirname(prefsPath),{recursive:true});await require('node:fs/promises').writeFile(prefsPath,JSON.stringify({lastFolder}));}catch{}return {file:session.source,tables};}
+ handle('discover',async()=>{detected=await discovery.discover(discovery.candidateFolders({home:app.getPath('home'),documents:app.getPath('documents'),localAppData:process.env.LOCALAPPDATA,oneDrive:process.env.OneDrive,lastFolder}));return detected;});
+ handle('openDetected',async index=>{if(!Number.isInteger(index)||!detected[index])throw Error('Invalid detected save');return openFile(detected[index].file);});
+ handle('open',async()=>{const p=await dialog.showOpenDialog(win,{properties:['openFile'],defaultPath:lastFolder||path.join(process.env.LOCALAPPDATA||app.getPath('home'),'EA SPORTS FC 26','settings')});if(p.canceled)return null;return openFile(p.filePaths[0]);});
+ handle('bulk',async(...args)=>session.bulk(...args));
+ handle('history',()=>session.history());
+ handle('undo',()=>session.undo());
+ handle('redo',()=>session.redo());
  handle('load',name=>session.load(name));
  handle('page',(...a)=>session.page(...a));
  handle('row',(...a)=>session.row(...a));
