@@ -33,3 +33,6 @@ Use the game selector before Find saves or Browse. FC 26 and FC 27 use separate 
 
 ### v0.1.6: save-opening diagnostics
 Discovery only lists possible files. Click Open selected save to parse the selected career. The player view now prefers a populated mapped database rather than blindly selecting the first embedded table. If parsing fails or no valid player records are found, the editor reports an explicit error rather than pretending the file opened. No unsupported career format is force-written. Real FC 27 career samples are still needed to establish compatibility.
+
+### v0.1.7 candidate: FC 27 negative table count recovery
+If normal FC 27 parsing fails with Negative table count, scan for structurally valid DB blocks, then use the existing FC 27 schema parser on bounded slices. Accidental signatures are rejected. Recovered results are explicitly read-only; no container integrity assumptions or write-back. If recovery fails, the error includes byte offset and scan counts. Synthetic regression tests are not a substitute for a real FC 27 career save. The recovery branch builds artifacts but does not publish a release.

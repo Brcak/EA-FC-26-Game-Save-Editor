@@ -1,6 +1,6 @@
 {
   "name": "ea-fc-26-game-save-editor",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Offline FC 26 and FC 27 career save database editor",
   "author": "Brcak",
   "private": true,
@@ -31,7 +31,8 @@
       "package.json",
       "updater.cjs",
       "discovery.cjs",
-      "roster.mjs"
+      "roster.mjs",
+      "recovery.mjs"
     ],
     "directories": {
       "output": "dist"

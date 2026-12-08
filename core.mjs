@@ -5,6 +5,7 @@ import { copyFile, mkdir, rm, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import {buildRoster,ROSTER_TABLES} from './roster.mjs';
+import {recoverFile} from './recovery.mjs';
 const templates=new Map();
 export function requireVersion(version){if(!['FC 26','FC 27'].includes(version))throw Error('Choose FC 26 or FC 27');return version;}
 
@@ -38,7 +39,7 @@ export function populatedPlayerTables(tables){
  return tables.filter(t=>t.name==='players'&&t.records.some(r=>Number.isSafeInteger(r.playerid)&&r.playerid>0&&Number.isSafeInteger(r.overallrating)&&r.overallrating>=1&&r.overallrating<=99));
 }
 export class Session {
-  constructor(version='FC 26'){this.version=requireVersion(version);this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];this.roster=null;this.rosterWarning='';}
+  constructor(version='FC 26'){this.version=requireVersion(version);this.source=null;this.hash=null;this.tables=[];this.changes=new Map();this.undoStack=[];this.redoStack=[];this.roster=null;this.rosterWarning='';this.recovered=null;}
   async open(file) {
     this.source=await realpath(file);
     const folderEdition=this.source.split(/[\\/]+/).find(x=>/^EA SPORTS FC (26|27)$/i.test(x));
@@ -47,9 +48,16 @@ export class Session {
     if(!s.isFile()||s.size>512*1024*1024) throw Error('Select a local save under 512 MB.');
     this.hash=await digest(this.source);this.tables=[];this.changes.clear();this.undoStack=[];this.redoStack=[];
     let result;
-    try{result=await this.load('players');}catch(e){throw Error(this.version+' save found, but could not decode player data ['+(e.code||'READ_FAILED')+']: '+e.message,{cause:e});}
+    try{result=await this.load('players');}catch(e){
+      const details=' ['+(e.code||'READ_FAILED')+']'+(Number.isSafeInteger(e.offset)?' at byte '+e.offset:'')+': '+e.message;
+      if(this.version!=='FC 27'||e.code!=='INVALID_FORMAT'||!/Negative table count/i.test(e.message))throw Error(this.version+' save found, but could not decode player data'+details,{cause:e});
+      const recovered=await recoverFile(this.source,this.version,ROSTER_TABLES);
+      if(recovered.report.scanLimit||!populatedPlayerTables(recovered.databases.flatMap(d=>d.tables)).length)throw Error('FC 27 container could not be recovered'+details+'; scan: '+JSON.stringify(recovered.report)+'. Send a copy of the original save for analysis.');
+      this.recovered=recovered;
+      result=await this.load('players');
+    }
     if(!populatedPlayerTables(this.tables).length)throw Error(this.version+' save found, but no populated, mapped player table with valid player IDs and ratings was decoded. Verify the edition and send a copy of the save for compatibility testing.');
-    try{const data=await readEaFile(this.source,{version:this.version,tables:ROSTER_TABLES});
+    try{const data=this.recovered??await readEaFile(this.source,{version:this.version,tables:ROSTER_TABLES});
       if(!templates.has(this.version))templates.set(this.version,readTemplateDatabase({version:this.version,tables:['playernames','dcplayernames','teams']}).catch(()=>null));
       this.roster=buildRoster(data,await templates.get(this.version));
     }catch(e){this.rosterWarning='Roster lookup unavailable: '+e.message;}
@@ -60,14 +68,14 @@ export class Session {
     if(!this.source) throw Error('Open a save first');
     if(!/^[a-zA-Z0-9_]{1,100}$/.test(name)) throw Error('Invalid table name');
     if(await digest(this.source)!==this.hash) throw Error('Source changed; reopen it');
-    const data=await readEaFile(this.source,{version:this.version,tables:[name]});
-    this.tables=data.databases.flatMap((d,di)=>d.tables.map((t,ti)=>({di,ti,name:t.name,records:t.records})));
+    const data=this.recovered??await readEaFile(this.source,{version:this.version,tables:[name]});
+    this.tables=data.databases.flatMap((d,di)=>d.tables.flatMap((t,ti)=>!this.recovered||t.name===name?[{di,ti,name:t.name,records:t.records}]:[]));
     return this.tables.map((t,i)=>({i,name:t.name,db:t.di,count:t.records.length}));
   }
   key(t,row,field){return JSON.stringify([t.di,t.name,row,field]);}
   row(table,row) {
     const t=this.tables[table],r=t?.records[row];if(!r)throw Error('Invalid row');
-    return Object.fromEntries(Object.entries(r).map(([k,v])=>[k,{value:this.changes.get(this.key(t,row,k))?.value??v,editable:editable(k,v)}]));
+    return Object.fromEntries(Object.entries(r).map(([k,v])=>[k,{value:this.changes.get(this.key(t,row,k))?.value??v,editable:!this.recovered&&editable(k,v)}]));
   }
   clubInfo(table){
     const t=this.tables[table];const idx=t?.name==='players'?this.roster?.indexes.get(t.di):null;
@@ -93,6 +101,7 @@ export class Session {
     }return {rows,total};
   }
   prepare(table,row,values){
+    if(this.recovered)throw Error('Recovered FC 27 data is read-only until the container writer is validated.');
     const t=this.tables[table],r=t?.records[row];if(!r)throw Error('Invalid row');
     const pending=[];
     for(const [field,raw] of Object.entries(values)){
@@ -125,6 +134,7 @@ export class Session {
     return this.apply(pending);
   }
   async save(output,backupDir){
+    if(this.recovered)throw Error('Cannot write a recovered FC 27 container.');
     if(!this.source||!this.changes.size)throw Error('No staged changes');
     if(path.resolve(output).toLowerCase()===path.resolve(this.source).toLowerCase())throw Error('Choose a new filename');
     if(await digest(this.source)!==this.hash)throw Error('Source changed; reopen it');
