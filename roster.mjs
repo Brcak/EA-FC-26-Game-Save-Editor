@@ -1,5 +1,5 @@
 // Read-only presentation indexes. Never use template roster memberships.
-export const ROSTER_TABLES=['players','teams','teamplayerlinks','career_users','playernames','dcplayernames','editedplayernames'];
+export const ROSTER_TABLES=['players','teams','teamplayerlinks','career_users','cm_teamsheets','cm_mentalities','playernames','dcplayernames','editedplayernames'];
 const records=(db,name)=>db?.tables?.find(t=>t.name===name)?.records||[];
 const validId=n=>Number.isSafeInteger(n)&&n>0;
 const clean=x=>typeof x==='string'?x.trim():'';
@@ -16,7 +16,8 @@ export function buildRoster(data,template){
  for(const db of template?.databases||[]){addNames(baseNames,db);addTeams(baseTeams,db);}
  const careerIds=new Set();
  for(const db of data.databases)for(const u of records(db,'career_users'))if(validId(u.clubteamid))careerIds.add(u.clubteamid);
- const careerId=careerIds.size===1?[...careerIds][0]:null;
+ let careerId=careerIds.size===1?[...careerIds][0]:null;
+ if(careerIds.size===0){const sheetIds=new Set(),mentalityIds=new Set();for(const db of data.databases){for(const r of records(db,'cm_teamsheets'))if(validId(r.teamid))sheetIds.add(r.teamid);for(const r of records(db,'cm_mentalities'))if(validId(r.teamid))mentalityIds.add(r.teamid);}if(sheetIds.size===1&&mentalityIds.size===1&&[...sheetIds][0]===[...mentalityIds][0])careerId=[...sheetIds][0];}
  const indexes=new Map();
  for(const [di,db] of data.databases.entries()){
   const players=records(db,'players');if(!players.length)continue;

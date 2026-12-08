@@ -15,7 +15,6 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --no-audit --no-fund
-      - run: node scripts/patch-parser.cjs
       - run: npm test
       - run: npm run dist
       - name: Verify executable outputs

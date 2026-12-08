@@ -17,7 +17,7 @@ test('real bundled FC 26 database binary roundtrip',async()=>{
  const parsed=await readTemplateDatabase({version:'FC 26',tables:['players']});assert.ok(parsed.databases.some(d=>d.tables.some(t=>t.name==='players')));
  const s=new Session();const tables=await s.open(source);assert.ok(tables[0].count>0);
  const original=await digest(source);const row=s.row(0,0);const v=row.overallrating?.value;assert.ok(Number.isInteger(v));
- const next=v===99?98:v+1;const skill=row.skillmoves.value===5?1:5;const foot=row.weakfootabilitytypecode.value===5?1:5;assert.equal(s.stage(0,0,{overallrating:String(next),skillmoves:String(skill),weakfootabilitytypecode:String(foot)}),3);
+ const next=v===99?98:v+1;const skill=row.skillmoves.value===4?0:4;const foot=row.weakfootabilitytypecode.value===5?1:5;assert.equal(s.stage(0,0,{overallrating:String(next),skillmoves:String(skill),weakfootabilitytypecode:String(foot)}),3);
  const dest=path.join(dir,'edited.db');const r=await s.save(dest,path.join(dir,'backups'));assert.equal(await digest(r.backup),original);assert.equal(await digest(source),original);
  const check=new Session();await check.open(dest);assert.equal(check.row(0,0).overallrating.value,next);assert.equal(check.row(0,0).skillmoves.value,skill);assert.equal(check.row(0,0).weakfootabilitytypecode.value,foot);
  await assert.rejects(s.save(dest,path.join(dir,'backups')));
@@ -27,8 +27,8 @@ test('real bundled FC 26 database binary roundtrip',async()=>{
 test('one-click presets stage independently and enforce star bounds',()=>{
  const s=new Session();s.tables=[{di:0,name:'players',records:[{playerid:1,overallrating:80,potential:85,skillmoves:3,weakfootabilitytypecode:3}]}];
  for(const n of [70,75,80,85,90,95,99]){s.stage(0,0,{overallrating:String(n),potential:String(n)});assert.equal(s.row(0,0).overallrating.value,n);assert.equal(s.row(0,0).potential.value,n);}
- for(const n of [1,2,3,4,5]){s.stage(0,0,{skillmoves:String(n),weakfootabilitytypecode:String(n)});assert.equal(s.row(0,0).skillmoves.value,n);assert.equal(s.row(0,0).weakfootabilitytypecode.value,n);}
- for(const key of ['skillmoves','weakfootabilitytypecode'])for(const n of [0,6,1.5])assert.throws(()=>s.stage(0,0,{[key]:String(n)}));
+ for(const n of [1,2,3,4,5]){s.stage(0,0,{skillmoves:String(n-1),weakfootabilitytypecode:String(n)});assert.equal(s.row(0,0).skillmoves.value,n-1);assert.equal(s.row(0,0).weakfootabilitytypecode.value,n);}
+ for(const [key,invalid] of [['skillmoves',[-1,5,1.5]],['weakfootabilitytypecode',[0,6,1.5]]])for(const n of invalid)assert.throws(()=>s.stage(0,0,{[key]:String(n)}));
  assert.equal(s.stage(0,0,{overallrating:'80'}),3);
 });
 
