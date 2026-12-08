@@ -7,7 +7,7 @@ const unsaved=()=>dirty||(pending>0&&!exported);
 const edition=()=>$('edition').value;
 const setStatus=s=>$('status').textContent=s;
 function controls(){for(const b of document.querySelectorAll('button'))b.disabled=working;$('edition').disabled=working;
- $('save').disabled=working||!pending;$('stage').disabled=working||row<0||readOnly;$('prev').disabled=working||offset===0;$('next').disabled=working||offset+100>=total;
+ $('save').disabled=working||!loaded||(!pending&&!dirty);$('stage').disabled=working||row<0||readOnly;$('prev').disabled=working||offset===0;$('next').disabled=working||offset+100>=total;
  for(const id of ['load','search','tables','custom'])$(id).disabled=working||!loaded;
  for(const b of document.querySelectorAll('[data-table]'))b.disabled=working||!loaded;
  for(const b of $('presets').querySelectorAll('button'))b.disabled=working||row<0;
@@ -89,7 +89,17 @@ $('search').onkeydown=e=>{if(e.key==='Enter')run(async()=>{offset=0;await refres
 $('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
 $('next').onclick=()=>run(async()=>{offset+=100;await refresh();});
 $('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=storedValue(i.dataset.field,i.value);pending=await api.stage(table,row,values);if(Object.keys(values).length)exported=false;for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
-$('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental '+activeVersion+' copy? Confirm this is the correct game edition. In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r){exported=true;setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);}});};
+$('save').onclick=()=>{if(!loaded)return;run(async()=>{
+ if(dirty){const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=storedValue(i.dataset.field,i.value);pending=await api.stage(table,row,values);if(Object.keys(values).length)exported=false;for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();}
+ if(!pending){setStatus('No changed fields to save.');return;}
+ if(!confirm('Save experimental '+activeVersion+' edits? Close the game first. In-game compatibility is not guaranteed.'))return;
+ const r=await api.save();if(!r)return;
+ if(r.reopened)await opened(r.reopened);
+ if(r.reopenError){loaded=false;pending=0;setTables([]);$('rows').replaceChildren();$('info').textContent='Saved career; reopen it manually.';}
+ exported=true;
+ const message='Verified '+r.changes+' edited fields. '+(r.replaced?'Opened career replaced with a verified backup.':'New career copy created. Load the new save in-game, not the original.')+'\nSaved: '+r.output+'\nBackup: '+r.backup+(r.reopenError?'\nReopen manually: '+r.reopenError:'');
+ setStatus(message);alert(message);
+ },true);};
 $('backups').onclick=()=>run(()=>api.backups());
 function update(){if(unsaved()){setStatus('Export any unsaved edits before updating.');return;}run(async()=>{setStatus('Checking for updates…');setStatus(await api.updates());});}
 $('updates').onclick=update;

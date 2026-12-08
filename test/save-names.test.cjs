@@ -1,0 +1,2 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const path=require('node:path');const {careerCopyPath}=require('../save-names.cjs');
+test('career copies retain recognizable extensionless prefix and timestamp',()=>{const source=path.join('settings','CmMgrC20261207214503074');assert.equal(careerCopyPath(source,new Date(2026,11,7,22,30,5,12)),path.join('settings','CmMgrC20261207223005012'));assert.equal(careerCopyPath('standalone.db'),'standalone.db.edited');});

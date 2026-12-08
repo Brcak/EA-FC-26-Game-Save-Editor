@@ -1,7 +1,7 @@
 import { readEaFile, writeEaFile, readTemplateDatabase, parseEaFile, loadTemplateMetadata } from 'eafc-db-kit';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, rm, realpath, stat, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, realpath, stat, readFile, writeFile, rename } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import {buildRoster,ROSTER_TABLES} from './roster.mjs';
@@ -144,10 +144,12 @@ export class Session {
     for(const row of new Set(rows)){const r=t.records[row];if(!r||typeof r.playerid!=='number'||typeof r[field]!=='number')throw Error('Selected row is not a compatible player');pending.push(...this.prepare(table,row,{[field]:value}));}
     return this.apply(pending);
   }
-  async save(output,backupDir){
+  async save(output,backupDir,{replaceOriginal=false}={}){
     if(this.recovered)throw Error('Cannot write a recovered FC 27 container.');
     if(!this.source||!this.changes.size)throw Error('No staged changes');
-    if(path.resolve(output).toLowerCase()===path.resolve(this.source).toLowerCase())throw Error('Choose a new filename');
+    const same=path.resolve(output).toLowerCase()===path.resolve(this.source).toLowerCase();
+    if(same!==replaceOriginal)throw Error(replaceOriginal?'Replacement must target the opened save':'Choose a new filename');
+    if(replaceOriginal&&(!this.career||!/^CmMgr[CL]\d{17}$/.test(path.basename(this.source))))throw Error('Replacement is limited to recognized FC 27 career files; use a new copy instead.');
     if(await digest(this.source)!==this.hash)throw Error('Source changed; reopen it');
     const changes=[...this.changes.values()];
     const names=[...new Set(changes.map(c=>c.table))];
@@ -168,7 +170,7 @@ export class Session {
         const raw=editCareerPlayers(this.career.raw,data,changes);
         const encoded=encodeCareer(await readFile(backup),this.career,raw);
         await writeFile(temp,encoded,{flag:'wx'});
-        const reopened=decodeCareer(await readFile(temp));if(!reopened||!reopened.raw.equals(raw))throw Error('Career export payload mismatch');
+        const reopened=decodeCareer(await readFile(temp));if(!reopened||!reopened.outerCrcValid||!reopened.raw.equals(raw))throw Error('Career export payload mismatch');
         check=parseEaFile(reopened.raw,{metadata:this.metadata,tables:names});
       }else{await writeEaFile(backup,temp,data);check=await readEaFile(temp,{version:this.version,tables:names});}
       for(const c of changes){
@@ -176,8 +178,9 @@ export class Session {
         if(!r||r[c.field]!==c.value)throw Error('Output verification failed: '+c.field);
       }
       if(await digest(this.source)!==this.hash)throw Error('Source changed during save');
-      await copyFile(temp,output,constants.COPYFILE_EXCL);
-      return {output,backup,changes:changes.length};
+      if(replaceOriginal){await rename(temp,output);}
+      else await copyFile(temp,output,constants.COPYFILE_EXCL);
+      return {output,backup,changes:changes.length,replaced:replaceOriginal};
     }finally{await rm(temp,{force:true});}
   }
 }

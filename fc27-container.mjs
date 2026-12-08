@@ -1,8 +1,10 @@
-import { zstdCompressSync,zstdDecompressSync,constants } from 'node:zlib';
+import { zstdCompressSync,zstdDecompressSync,constants,crc32 } from 'node:zlib';
 const MAGIC=Buffer.from([0x28,0xb5,0x2f,0xfd]);
 const DB=Buffer.from([0x44,0x42,0,8]);
 const FOOTER=Buffer.from([0,1,0,0xfd,0x0d,0x39,0x10,2]);
 const MAX=256*1024*1024;
+export function outerCareerCrc(bytes){if(bytes.length<1174)throw Error('Truncated career checksum area');return crc32(bytes.subarray(1174))>>>0;}
+export function validOuterCareerCrc(bytes){return bytes.length>=1174&&bytes.readUInt32LE(1142)===outerCareerCrc(bytes);}
 export function frameInfo(bytes,start=0){
  if(start<0||start+5>bytes.length||!bytes.subarray(start,start+4).equals(MAGIC))throw Error('Invalid Zstandard magic');
  const d=bytes[start+4],single=!!(d&32),checksum=!!(d&4),flag=d>>>6;
@@ -30,19 +32,19 @@ export function decodeCareer(bytes){
   const frame=frameInfo(bytes.subarray(start,end));if(frame.rawSize!==rawSize||frame.end!==packedSize)throw Error('Career Zstandard frame length mismatch');
   const raw=zstdDecompressSync(bytes.subarray(start,end),{maxOutputLength:rawSize});
   if(raw.length!==rawSize||raw.indexOf(DB)<0)throw Error('Career decompression did not yield a valid-size DB payload');
-  return {raw,start,end,rawSize,packedSize};
+  return {raw,start,end,rawSize,packedSize,outerCrcValid:validOuterCareerCrc(bytes)};
  }
  return null;
 }
 export function encodeCareer(source,original,raw){
  if(!original||!Buffer.isBuffer(raw)||raw.length!==original.rawSize)throw Error('Career payload size changed');
  const check=decodeCareer(source);if(!check||check.start!==original.start||check.end!==original.end||!check.raw.equals(original.raw))throw Error('Career source changed');
- if(raw.equals(original.raw))return Buffer.from(source);
+ if(raw.equals(original.raw)){const copy=Buffer.from(source);copy.writeUInt32LE(outerCareerCrc(copy),1142);return copy;}
  const frame=zstdCompressSync(raw,{params:{[constants.ZSTD_c_compressionLevel]:5,[constants.ZSTD_c_contentSizeFlag]:1}});
  const info=frameInfo(frame);if(info.rawSize!==raw.length||info.end!==frame.length)throw Error('Invalid recompressed career frame');
  const end=original.start+frame.length;if(end+FOOTER.length>source.length)throw Error('Edited career exceeds original file capacity');
- const out=Buffer.alloc(source.length);source.copy(out,0,0,original.start);out.writeUInt32LE(frame.length,original.start-8);frame.copy(out,original.start);FOOTER.copy(out,end);
- const verified=decodeCareer(out);if(!verified||!verified.raw.equals(raw))throw Error('Career recompression verification failed');return out;
+ const out=Buffer.alloc(source.length);source.copy(out,0,0,original.start);out.writeUInt32LE(frame.length,original.start-8);frame.copy(out,original.start);FOOTER.copy(out,end);out.writeUInt32LE(outerCareerCrc(out),1142);
+ const verified=decodeCareer(out);if(!verified||!verified.outerCrcValid||!verified.raw.equals(raw))throw Error('Career recompression verification failed');return out;
 }
 export const CAREER_FIELDS=Object.freeze({overallrating:{code:'UERs',lo:1,hi:99,depth:7},potential:{code:'mpuH',lo:1,hi:99,depth:7},skillmoves:{code:'BAPc',lo:0,hi:4,depth:3},weakfootabilitytypecode:{code:'aOBn',lo:1,hi:5,depth:3}});
 const crcTable=Array.from({length:256},(_,v)=>{let c=v<<24;for(let j=0;j<8;j++)c=(c<<1)^((c>>>31)?0x04c11db7:0);return c>>>0;});

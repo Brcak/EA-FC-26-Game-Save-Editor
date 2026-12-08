@@ -28,7 +28,23 @@ async function start(){
  handle('clubInfo',table=>session.clubInfo(table));
  handle('row',(...a)=>session.row(...a));
  handle('stage',(...a)=>session.stage(...a));
- handle('save',async()=>{const p=await dialog.showSaveDialog(win,{title:'Save a NEW edited copy',defaultPath:session.source+'.edited'});if(p.canceled)return null;return session.save(p.filePath,path.join(app.getPath('userData'),'backups'));});
+ handle('save',async()=>{
+  const backupDir=path.join(app.getPath('userData'),'backups');
+  let replace=false;
+  if(session.career&&/^CmMgr[CL]\d{17}$/.test(path.basename(session.source))){
+   const choice=await dialog.showMessageBox(win,{type:'question',title:'Save career changes',message:'Choose how to save your edited career',detail:'Close FC 27 first. A new copy keeps the original untouched. Replacing the opened save retains its exact filename and creates a verified original backup first. In-game acceptance is still experimental.',buttons:['Create new career copy','Replace opened save (backup first)','Cancel'],defaultId:0,cancelId:2,noLink:true});
+   if(choice.response===2)return null;replace=choice.response===1;
+  }
+  if(replace){
+   const r=await session.save(session.source,backupDir,{replaceOriginal:true});
+   // Reopen the newly saved file so further changes are based on its verified data.
+   try{r.reopened=await openFile(r.output,session.version);}
+   catch(e){session=new Session(session.version);r.reopenError=String(e.message);}
+   return r;
+  }
+  const p=await dialog.showSaveDialog(win,{title:'Save a NEW edited copy (keep the career filename without an extension)',defaultPath:require('./save-names.cjs').careerCopyPath(session.source)});
+  if(p.canceled)return null;return session.save(p.filePath,backupDir);
+ });
  handle('backups',async()=>{const p=path.join(app.getPath('userData'),'backups');await require('node:fs/promises').mkdir(p,{recursive:true});return shell.openPath(p);});
  const updater=require('./updater.cjs');
  const fs=require('node:fs/promises');
