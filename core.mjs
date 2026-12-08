@@ -52,7 +52,7 @@ export class Session {
       const details=' ['+(e.code||'READ_FAILED')+']'+(Number.isSafeInteger(e.offset)?' at byte '+e.offset:'')+': '+e.message;
       if(this.version!=='FC 27'||e.code!=='INVALID_FORMAT'||!/Negative table count/i.test(e.message))throw Error(this.version+' save found, but could not decode player data'+details,{cause:e});
       const recovered=await recoverFile(this.source,this.version,ROSTER_TABLES);
-      if(recovered.report.scanLimit||!populatedPlayerTables(recovered.databases.flatMap(d=>d.tables)).length)throw Error('FC 27 container could not be recovered'+details+'; scan: '+JSON.stringify(recovered.report)+'. Send a copy of the original save for analysis.');
+      if(recovered.report.scanLimit||!populatedPlayerTables(recovered.databases.flatMap(d=>d.tables)).length)throw Error('FC 27 container could not be recovered'+details+'; scan: '+JSON.stringify(recovered.report)+'. No changes were made.');
       this.recovered=recovered;
       result=await this.load('players');
     }

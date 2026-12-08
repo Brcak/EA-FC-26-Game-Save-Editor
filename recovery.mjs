@@ -20,8 +20,8 @@ export function headerAt(bytes,start){
  if(offsets.some((x,i)=>x+36>(offsets[i+1]??length)))return null;
  return {length,count};
 }
-export function recoverBytes(bytes,metadata,tables){
- const report={bytes:bytes.length,signatures:0,rejected:0,validHeaders:0,decoded:0,offsets:[],scanLimit:false};
+export function recoverBytes(bytes,metadata,tables,parse=parseEaFile){
+ const report={bytes:bytes.length,signatures:0,rejected:0,validHeaders:0,decoded:0,offsets:[],failures:[],scanLimit:false};
  const databases=[];
  let cursor=0;
  while(cursor<bytes.length){
@@ -30,12 +30,20 @@ export function recoverBytes(bytes,metadata,tables){
   report.signatures++;cursor=start+1;
   const h=headerAt(bytes,start);if(!h){report.rejected++;continue;}
   report.validHeaders++;
-  try{
-   const db=parseEaFile(bytes.subarray(start,start+h.length),{metadata,tables}).databases[0];
-   if(!db||db.byteLength!==h.length||db.tableCount!==h.count)throw Error('Database bounds mismatch');
-   databases.push({...db,index:databases.length,offset:start});report.decoded++;report.offsets.push(start);
-   cursor=start+h.length;
-  }catch{report.rejected++;}
+  const slice=bytes.subarray(start,start+h.length);
+  const decode=selectors=>{const db=parse(slice,{metadata,tables:selectors}).databases[0];if(!db||db.byteLength!==h.length||db.tableCount!==h.count)throw Error('Database bounds mismatch');return db;};
+  const failure=(e,table)=>{if(report.failures.length<24)report.failures.push({dbOffset:start,table,code:e.code||'ERROR',offset:Number.isSafeInteger(e.offset)?start+e.offset:null,message:String(e.message).slice(0,180)});};
+  let db;
+  try{db=decode(tables);}catch(e){
+   failure(e,'combined');
+   // An unsupported name/club table must not hide readable player records.
+   for(const table of tables){
+    try{const one=decode([table]);if(!db)db={...one,tables:[]};db.tables.push(...one.tables);}
+    catch(error){failure(error,table);}
+   }
+  }
+  if(db?.tables.length){databases.push({...db,index:databases.length,offset:start});report.decoded++;report.offsets.push(start);cursor=start+h.length;}
+  else report.rejected++;
  }
  return {databases,report};
 }
