@@ -2,7 +2,8 @@
 const $=id=>document.getElementById(id), api=window.editor;
 let loaded=false,table=0,row=-1,offset=0,total=0,pending=0,dirty=false,working=false;
 let selected=new Set(),pageIds=[],tableNames=[],found=[],undoable=false,redoable=false,clubInfo=null,club=null;
-let activeVersion=null,readOnly=false,exported=false;
+let activeVersion=null,activeFile=null,readOnly=false,exported=false,lastFocusScan=0;
+const sameFile=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
 const unsaved=()=>dirty||(pending>0&&!exported);
 const edition=()=>$('edition').value;
 const setStatus=s=>$('status').textContent=s;
@@ -63,17 +64,35 @@ async function refresh(){if(!$('tables').options.length){$('rows').textContent='
  for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key==='skillmoves'?'skillmoves (stars)':key;const i=document.createElement('input');i.value=displayValue(key,info.value);i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=Array.from($('fields').querySelectorAll('input:not(:disabled)')).some(f=>f.value!==f.dataset.initial);controls();};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing '+(r.name||'row '+row));});};if(!readOnly&&tableNames[table]==='players'){const wrap=document.createElement('div');wrap.className='record-line';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select player row '+r.i);check.checked=selected.has(r.i);check.onchange=()=>{if(check.checked){if(selected.size>=1000){check.checked=false;setStatus('Select up to 1000 players');return;}selected.add(r.i);}else selected.delete(r.i);controls();};wrap.append(check,b);$('rows').append(wrap);}else $('rows').append(b);}
 }
 function canOpen(){return abandon()&&(!pending||exported||confirm('Discard staged changes and open another save?'));}
-async function opened(r){if(!r)return;loaded=true;pending=0;exported=false;$('saveFinder').hidden=true;activeVersion=r.version;readOnly=!!r.recovery;$('info').textContent=r.version+' • '+r.file+(readOnly?' • READ ONLY — recovered embedded databases; original untouched':r.compressedCareer?' • Zstandard career decoded — player presets enabled; experimental export':'');setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus(readOnly?'Recovered '+r.recovery.decoded+' databases, '+total+' visible records. Read only. Some tables may be unsupported. Scan: '+JSON.stringify(r.recovery):'Save opened. '+total+' visible records. '+(total?'Select a player to edit.':'Select All players or another database.'));}
+async function opened(r){if(!r)return;loaded=true;pending=0;exported=false;$('saveFinder').hidden=true;activeVersion=r.version;activeFile=r.file;readOnly=!!r.recovery;$('info').textContent=r.version+' • '+r.file+(readOnly?' • READ ONLY — recovered embedded databases; original untouched':r.compressedCareer?' • Zstandard career decoded — player presets enabled; experimental export':'');setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus(readOnly?'Recovered '+r.recovery.decoded+' databases, '+total+' visible records. Read only. Some tables may be unsupported. Scan: '+JSON.stringify(r.recovery):'Save opened. '+total+' visible records. '+(total?'Select a player to edit.':'Select All players or another database.'));}
 $('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open(edition())),true);};
 $('openFound').onclick=()=>{if(canOpen())run(async()=>opened(await api.openDetected(Number($('foundSaves').value))),true);};
 $('closeFinder').onclick=()=>$('saveFinder').hidden=true;
-async function findSaves(initial=false){await run(async()=>{setStatus('Scanning common '+edition()+' save folders…');found=await api.discover(edition());$('foundSaves').replaceChildren();for(const [i,s] of found.entries()){const o=document.createElement('option');o.value=i;o.textContent=s.name+' • '+new Date(s.modified).toLocaleString()+' • '+s.file;$('foundSaves').append(o);}
- $('saveFinder').hidden=!found.length;$('finderInfo').textContent=found.length+' possible save files found. Discovery does not load data. Select a file and click Open selected.';
- if(found.length)setStatus('Found '+found.length+' possible saves. Select a file, then click Open selected to decode it.');
+function renderFinder(previous=null){
+ const sel=$('foundSaves');sel.replaceChildren();
+ const latest=found.findIndex(s=>s.career);
+ for(const [i,s] of found.entries()){const o=document.createElement('option');o.value=i;o.textContent=(i===latest?'Newest timestamped career • ':'')+(sameFile(s.file,activeFile)?'Opened • ':'')+s.name+' • '+new Date(s.career?.timestamp??s.modified).toLocaleString()+' • '+s.file;sel.append(o);}
+ const match=found.findIndex(s=>sameFile(s.file,previous));
+ if(match>=0)sel.value=String(match);else if(latest>=0)sel.value=String(latest);
+ $('finderInfo').textContent=found.length+' possible saves. Timestamped careers are sorted by the filename date; backups are excluded. Select the intended career before opening.';
+}
+async function findSaves(initial=false,quiet=false){await run(async()=>{
+ const previous=found[Number($('foundSaves').value)]?.file;
+ if(!quiet)setStatus('Scanning common '+edition()+' save folders…');
+ found=await api.discover(edition());renderFinder(quiet?previous:null);
+ if(quiet){
+  const current=found.find(s=>sameFile(s.file,activeFile));const newer=current?.career&&found.find(s=>s.career?.prefix===current.career.prefix&&s.career.timestamp>current.career.timestamp);
+  if(newer){$('saveFinder').hidden=false;$('foundSaves').value=String(found.indexOf(newer));$('finderInfo').textContent='A newer timestamped save was found. It may be a different career. Your opened file and edits have not changed; verify the selected save before opening.';}
+  else if(activeFile&&!current){$('saveFinder').hidden=!found.length;$('finderInfo').textContent='The opened filename is no longer in the detected list. Find and verify the latest save before editing.';}
+  return;
+ }
+ $('saveFinder').hidden=!found.length;
+ if(found.length)setStatus('Found '+found.length+' possible saves. Verify the latest career, then click Open selected save.');
  else{setStatus('No saves detected. Browse to a local save manually.');if(initial||canOpen())await opened(await api.open(edition()));}
  });}
 $('detect').onclick=()=>findSaves();
 $('edition').onchange=()=>{found=[];$('foundSaves').replaceChildren();$('saveFinder').hidden=true;controls();findSaves();};
+window.addEventListener('focus',()=>{const now=Date.now();if(working||!loaded||activeVersion!==edition()||now-lastFocusScan<3000)return;lastFocusScan=now;findSaves(false,true);});
 function bulkValues(){const star=['skillmoves','weakfootabilitytypecode'].includes($('bulkField').value);$('bulkValue').replaceChildren();for(const n of star?[1,2,3,4,5]:ratings){const o=document.createElement('option');o.value=n;o.textContent=star?'★'.repeat(n):String(n);$('bulkValue').append(o);}}
 $('bulkField').onchange=bulkValues;bulkValues();
 $('selectPage').onclick=()=>run(async()=>{for(const i of pageIds){if(selected.size>=1000)break;selected.add(i);}await refresh();});

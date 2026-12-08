@@ -54,3 +54,6 @@ Both private FC 27 career samples match standard CRC32 over byte 1174 through EO
 
 ### v0.2.3: Windows save path alias fix
 Resolve existing output paths using realpath before testing whether they refer to the opened save. Windows 8.3 temporary path aliases previously caused the explicit replacement regression test to fail before packaging. The default remains no overwrite; confirmed replacement targets the canonical source path. The FC 27 outer CRC and filename fixes from v0.2.2 are retained.
+
+### v0.2.4: rotating career filenames
+Timestamped career filenames are ranked by their embedded local date/time instead of file modification time, which can be misleading after copying or restoring. Backup and old .edited names are excluded from automatic discovery (manual Browse remains available). Find saves selects the newest timestamped career; returning focus to the editor checks for newer files of the same filename prefix without replacing the current session or discarding staged changes. A shared prefix does not establish that two files represent the same career, so opening always requires user selection. Existing CRC and explicit backup-first replacement fixes are retained.
