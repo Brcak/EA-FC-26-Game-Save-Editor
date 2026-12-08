@@ -147,7 +147,12 @@ export class Session {
   async save(output,backupDir,{replaceOriginal=false}={}){
     if(this.recovered)throw Error('Cannot write a recovered FC 27 container.');
     if(!this.source||!this.changes.size)throw Error('No staged changes');
-    const same=path.resolve(output).toLowerCase()===path.resolve(this.source).toLowerCase();
+    // Windows TEMP may use an 8.3 alias. Resolve existing paths before comparing.
+    let canonicalOutput;
+    try{canonicalOutput=await realpath(output);}catch(e){if(e.code!=='ENOENT')throw e;canonicalOutput=path.join(await realpath(path.dirname(path.resolve(output))),path.basename(output));}
+    const normalize=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resolve(p);
+    const same=normalize(canonicalOutput)===normalize(this.source);
+    if(replaceOriginal&&same)output=this.source;
     if(same!==replaceOriginal)throw Error(replaceOriginal?'Replacement must target the opened save':'Choose a new filename');
     if(replaceOriginal&&(!this.career||!/^CmMgr[CL]\d{17}$/.test(path.basename(this.source))))throw Error('Replacement is limited to recognized FC 27 career files; use a new copy instead.');
     if(await digest(this.source)!==this.hash)throw Error('Source changed; reopen it');
