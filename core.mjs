@@ -6,7 +6,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import {buildRoster,ROSTER_TABLES} from './roster.mjs';
 import {recoverFile} from './recovery.mjs';
-import {decodeCareer,encodeCareer,editCareerPlayers,CAREER_FIELDS} from './fc27-container.mjs';
+import {decodeCareer,encodeCareer,editCareerPlayers,CAREER_FIELDS,ATTRIBUTE_CODES} from './fc27-container.mjs';
 const templates=new Map();
 export function requireVersion(version){if(!['FC 26','FC 27'].includes(version))throw Error('Choose FC 26 or FC 27');return version;}
 
@@ -25,6 +25,7 @@ export function convert(key, old, raw) {
     if (String(raw).trim() === '') throw Error(key+' is empty');
     const n=Number(raw);
     if (!Number.isSafeInteger(n)) throw Error(key+' must be a safe integer');
+    if (Object.hasOwn(ATTRIBUTE_CODES,key) && (n<1 || n>99)) throw Error(key+' must be 1–99');
     if (/^(overallrating|potential|acceleration|sprintspeed|finishing|stamina|strength|agility|balance|reactions|ballcontrol|dribbling|shotpower|shortpassing|longpassing|vision|crossing|positioning|interceptions|standingtackle|slidingtackle|headingaccuracy|longshots|volleys|curve|freekickaccuracy|penalties|composure|gkdiving|gkhandling|gkkicking|gkpositioning|gkreflexes)$/.test(key.toLowerCase()) && (n<1 || n>99)) throw Error(key+' must be 1–99');
     if (/^(transferbudget|wagebudget|startofseasontransferbudget|startofseasonwagebudget)$/i.test(key) && (n<0 || n>2147483520)) throw Error(key+' must be 0–2147483520');
     if (/^skillmoves$/i.test(key) && (n<0 || n>4)) throw Error(key+' must be stored as 0–4 (displayed as 1–5 stars)');
@@ -138,10 +139,25 @@ export class Session {
   redo(){const delta=this.redoStack.pop();if(delta){for(const {key,after} of delta){if(after)this.changes.set(key,after);else this.changes.delete(key);}this.undoStack.push(delta);}return this.history();}
   bulk(table,rows,field,value){
     const t=this.tables[table];
-    if(!t||t.name!=='players'||!['overallrating','potential','skillmoves','weakfootabilitytypecode'].includes(field))throw Error('Bulk presets require the players table and a supported field');
+    if(!t||t.name!=='players'||field!=='fullupgrade'&&!Object.hasOwn(CAREER_FIELDS,field))throw Error('Bulk presets require the players table and a supported field');
     if(!Array.isArray(rows)||rows.length<1||rows.length>1000||rows.some(i=>!Number.isInteger(i)))throw Error('Select 1–1000 players');
     const pending=[];
-    for(const row of new Set(rows)){const r=t.records[row];if(!r||typeof r.playerid!=='number'||typeof r[field]!=='number')throw Error('Selected row is not a compatible player');pending.push(...this.prepare(table,row,{[field]:value}));}
+    for(const row of new Set(rows)){
+      const r=t.records[row];if(!r||!Number.isSafeInteger(r.playerid)||r.playerid<=0)throw Error('Selected row is not a compatible player');
+      if(field==='fullupgrade'){
+        const target=convert('overallrating',r.overallrating,value);
+        if(!Number.isInteger(target)||target<1||target>99)throw Error('Full upgrade must be 1–99');
+        const attributes=Object.keys(ATTRIBUTE_CODES).filter(k=>this.fieldEditable(t,k,r[k])&&Number.isInteger(r[k]));
+        if(attributes.length!==Object.keys(ATTRIBUTE_CODES).length||!Number.isInteger(r.overallrating)||!Number.isInteger(r.potential))throw Error('Full upgrade requires all 34 mapped attributes, overall and potential');
+        const currentPotential=this.changes.get(this.key(t,row,'potential'))?.value??r.potential;
+        const values=Object.fromEntries(attributes.map(k=>[k,String(target)]));
+        values.overallrating=String(target);values.potential=String(Math.max(target,currentPotential));
+        pending.push(...this.prepare(table,row,values));
+      }else{
+        if(typeof r[field]!=='number')throw Error('Selected row lacks the requested attribute');
+        pending.push(...this.prepare(table,row,{[field]:value}));
+      }
+    }
     return this.apply(pending);
   }
   async save(output,backupDir,{replaceOriginal=false}={}){
