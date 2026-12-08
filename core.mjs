@@ -26,6 +26,7 @@ export function convert(key, old, raw) {
     const n=Number(raw);
     if (!Number.isSafeInteger(n)) throw Error(key+' must be a safe integer');
     if (/^(overallrating|potential|acceleration|sprintspeed|finishing|stamina|strength|agility|balance|reactions|ballcontrol|dribbling|shotpower|shortpassing|longpassing|vision|crossing|positioning|interceptions|standingtackle|slidingtackle|headingaccuracy|longshots|volleys|curve|freekickaccuracy|penalties|composure|gkdiving|gkhandling|gkkicking|gkpositioning|gkreflexes)$/.test(key.toLowerCase()) && (n<1 || n>99)) throw Error(key+' must be 1–99');
+    if (/^(transferbudget|wagebudget|startofseasontransferbudget|startofseasonwagebudget)$/i.test(key) && (n<0 || n>2147483520)) throw Error(key+' must be 0–2147483520');
     if (/^skillmoves$/i.test(key) && (n<0 || n>4)) throw Error(key+' must be stored as 0–4 (displayed as 1–5 stars)');
     if (/^weakfootabilitytypecode$/i.test(key) && (n<1 || n>5)) throw Error(key+' must be 1–5');
     return n;

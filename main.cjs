@@ -9,6 +9,7 @@ function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{
 async function start(){
  const {Session,requireVersion}=await import('./core.mjs');session=new Session();
  win=new BrowserWindow({width:1200,height:820,minWidth:850,minHeight:600,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win.webContents.on('will-prevent-unload',event=>require('./close-guard.cjs').confirmClose(event,dialog,win));
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  const discovery=require('./discovery.cjs');
  const prefsPath=path.join(app.getPath('userData'),'save-location.json');

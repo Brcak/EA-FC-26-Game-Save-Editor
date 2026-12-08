@@ -2,7 +2,8 @@
 const $=id=>document.getElementById(id), api=window.editor;
 let loaded=false,table=0,row=-1,offset=0,total=0,pending=0,dirty=false,working=false;
 let selected=new Set(),pageIds=[],tableNames=[],found=[],undoable=false,redoable=false,clubInfo=null,club=null;
-let activeVersion=null,readOnly=false;
+let activeVersion=null,readOnly=false,exported=false;
+const unsaved=()=>dirty||(pending>0&&!exported);
 const edition=()=>$('edition').value;
 const setStatus=s=>$('status').textContent=s;
 function controls(){for(const b of document.querySelectorAll('button'))b.disabled=working;$('edition').disabled=working;
@@ -11,6 +12,7 @@ function controls(){for(const b of document.querySelectorAll('button'))b.disable
  for(const b of document.querySelectorAll('[data-table]'))b.disabled=working||!loaded;
  for(const b of $('presets').querySelectorAll('button'))b.disabled=working||row<0;
  $('openFound').disabled=working||!found.length;$('undo').disabled=working||!undoable;$('redo').disabled=working||!redoable;$('bulkApply').disabled=working||!selected.size;$('selectPage').disabled=working||!pageIds.length;$('clearSelection').disabled=working||!selected.size;
+ $('finance').disabled=working||!loaded;
  $('clubFilter').disabled=working||!clubInfo?.clubs.length;$('myClub').disabled=working||clubInfo?.careerId==null;
  $('selectedCount').textContent=selected.size+' selected';$('bulkPanel').hidden=readOnly||tableNames[table]!=='players';
 }
@@ -25,19 +27,21 @@ const presetGroups=[['overallrating','Overall rating',ratings,false],['potential
 function markPresets(){for(const b of $('presets').querySelectorAll('button')){const input=Array.from($('fields').querySelectorAll('input')).find(i=>i.dataset.field===b.dataset.field);b.setAttribute('aria-pressed',String(input?.dataset.initial===b.dataset.value));}}
 function renderPresets(fields){
  const root=$('presets');root.replaceChildren();root.hidden=true;
- if(!Object.hasOwn(fields,'playerid')||!Object.hasOwn(fields,'overallrating'))return;
- for(const [field,label,values,stars] of presetGroups){
+ const finance=tableNames[table]==='career_managerpref';
+ if(!finance&&(!Object.hasOwn(fields,'playerid')||!Object.hasOwn(fields,'overallrating')))return;
+ const groups=finance?['transferbudget','wagebudget'].map(field=>[field,field==='transferbudget'?'Transfer budget':'Wage budget',field==='transferbudget'?[10000000,50000000,100000000,250000000,500000000,1000000000]:[100000,500000,1000000,5000000],false]):presetGroups;
+ for(const [field,label,values,stars] of groups){
   if(!fields[field]?.editable||typeof fields[field].value!=='number')continue;
   const group=document.createElement('div');group.className='preset-group';
   const heading=document.createElement('h3');heading.textContent=label;group.append(heading);
   const line=document.createElement('div');line.className='preset-line';
   for(const n of values){
    const b=document.createElement('button');b.dataset.field=field;b.dataset.value=String(n);
-   b.textContent=stars?'★'.repeat(n):String(n);b.title=label+' '+n;b.setAttribute('aria-label',label+' '+n+(stars?' stars':''));
+   b.textContent=stars?'★'.repeat(n):finance?n.toLocaleString():String(n);b.title=label+' '+n;b.setAttribute('aria-label',label+' '+n+(stars?' stars':''));
    b.onclick=()=>run(async()=>{
     const input=Array.from($('fields').querySelectorAll('input')).find(i=>i.dataset.field===field);
     if(!input||input.disabled||row<0)throw Error('Select an editable player');
-    pending=await api.stage(table,row,{[field]:storedValue(field,n)});
+    pending=await api.stage(table,row,{[field]:storedValue(field,n)});exported=false;
     input.value=String(n);input.dataset.initial=input.value;
     dirty=Array.from($('fields').querySelectorAll('input:not(:disabled)')).some(i=>i.value!==i.dataset.initial);
     markPresets();await refresh();setStatus(label+' set to '+n+' • '+pending+' staged fields • Save edited copy to export');
@@ -58,8 +62,8 @@ async function refresh(){if(!$('tables').options.length){$('rows').textContent='
  const data=await api.page(table,$('search').value,offset,club);total=data.total;pageIds=data.rows.map(r=>r.i);$('count').textContent=total? (offset+1)+'–'+Math.min(total,offset+100)+' / '+total:'0 records';$('rows').replaceChildren();
  for(const r of data.rows){const b=document.createElement('button');b.className='record'+(r.i===row?' active':'');b.textContent=r.summary;b.onclick=()=>{if(!abandon())return;run(async()=>{const fields=await api.row(table,r.i);resetRow();row=r.i;dirty=false;$('fields').replaceChildren();for(const [key,info] of Object.entries(fields)){const l=document.createElement('label');l.className='field';const s=document.createElement('span');s.textContent=key==='skillmoves'?'skillmoves (stars)':key;const i=document.createElement('input');i.value=displayValue(key,info.value);i.dataset.field=key;i.dataset.initial=i.value;i.disabled=!info.editable;i.oninput=()=>{dirty=true;};l.append(s,i);$('fields').append(l);}renderPresets(fields);setStatus('Editing '+(r.name||'row '+row));});};if(!readOnly&&tableNames[table]==='players'){const wrap=document.createElement('div');wrap.className='record-line';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select player row '+r.i);check.checked=selected.has(r.i);check.onchange=()=>{if(check.checked){if(selected.size>=1000){check.checked=false;setStatus('Select up to 1000 players');return;}selected.add(r.i);}else selected.delete(r.i);controls();};wrap.append(check,b);$('rows').append(wrap);}else $('rows').append(b);}
 }
-function canOpen(){return abandon()&&(!pending||confirm('Discard staged changes and open another save?'));}
-async function opened(r){if(!r)return;loaded=true;pending=0;$('saveFinder').hidden=true;activeVersion=r.version;readOnly=!!r.recovery;$('info').textContent=r.version+' • '+r.file+(readOnly?' • READ ONLY — recovered embedded databases; original untouched':r.compressedCareer?' • Zstandard career decoded — player presets enabled; experimental export':'');setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus(readOnly?'Recovered '+r.recovery.decoded+' databases, '+total+' visible records. Read only. Some tables may be unsupported. Scan: '+JSON.stringify(r.recovery):'Save opened. '+total+' visible records. '+(total?'Select a player to edit.':'Select All players or another database.'));}
+function canOpen(){return abandon()&&(!pending||exported||confirm('Discard staged changes and open another save?'));}
+async function opened(r){if(!r)return;loaded=true;pending=0;exported=false;$('saveFinder').hidden=true;activeVersion=r.version;readOnly=!!r.recovery;$('info').textContent=r.version+' • '+r.file+(readOnly?' • READ ONLY — recovered embedded databases; original untouched':r.compressedCareer?' • Zstandard career decoded — player presets enabled; experimental export':'');setTables(r.tables);$('search').value='';await configureClub();await refresh();setStatus(readOnly?'Recovered '+r.recovery.decoded+' databases, '+total+' visible records. Read only. Some tables may be unsupported. Scan: '+JSON.stringify(r.recovery):'Save opened. '+total+' visible records. '+(total?'Select a player to edit.':'Select All players or another database.'));}
 $('open').onclick=()=>{if(canOpen())run(async()=>opened(await api.open(edition())),true);};
 $('openFound').onclick=()=>{if(canOpen())run(async()=>opened(await api.openDetected(Number($('foundSaves').value))),true);};
 $('closeFinder').onclick=()=>$('saveFinder').hidden=true;
@@ -74,22 +78,23 @@ function bulkValues(){const star=['skillmoves','weakfootabilitytypecode'].includ
 $('bulkField').onchange=bulkValues;bulkValues();
 $('selectPage').onclick=()=>run(async()=>{for(const i of pageIds){if(selected.size>=1000)break;selected.add(i);}await refresh();});
 $('clearSelection').onclick=()=>run(async()=>{selected.clear();await refresh();});
-$('bulkApply').onclick=()=>{if(!abandon()||!selected.size)return;if(!confirm('Stage '+$('bulkField').selectedOptions[0].textContent+' = '+$('bulkValue').value+' for '+selected.size+' selected players?'))return;run(async()=>{pending=await api.bulk(table,[...selected],$('bulkField').value,storedValue($('bulkField').value,$('bulkValue').value));resetRow();await refresh();setStatus('Bulk edit staged for '+selected.size+' players • '+pending+' changed fields');});};
-for(const action of ['undo','redo'])$(action).onclick=()=>{if(!abandon())return;run(async()=>{const h=await api[action]();pending=h.pending;resetRow();await refresh();setStatus(action+' • '+pending+' staged fields');});};
+$('bulkApply').onclick=()=>{if(!abandon()||!selected.size)return;if(!confirm('Stage '+$('bulkField').selectedOptions[0].textContent+' = '+$('bulkValue').value+' for '+selected.size+' selected players?'))return;run(async()=>{pending=await api.bulk(table,[...selected],$('bulkField').value,storedValue($('bulkField').value,$('bulkValue').value));exported=false;resetRow();await refresh();setStatus('Bulk edit staged for '+selected.size+' players • '+pending+' changed fields');});};
+for(const action of ['undo','redo'])$(action).onclick=()=>{if(!abandon())return;run(async()=>{const h=await api[action]();pending=h.pending;exported=false;resetRow();await refresh();setStatus(action+' • '+pending+' staged fields');});};
 async function load(name){if(!loaded||!abandon())return;await run(async()=>{setTables(await api.load(name));$('search').value='';await configureClub();await refresh();setStatus('Loaded '+name+' • '+pending+' staged fields');});}
 for(const b of document.querySelectorAll('[data-table]'))b.onclick=()=>load(b.dataset.table);
+$('finance').onclick=()=>{if(!loaded||!abandon())return;if(activeVersion==='FC 27'){alert('FC 27 club budget is not yet mapped. The club worth field is not a transfer budget. No budget changes will be attempted.');setStatus('FC 27 budget mapping not verified.');return;}run(async()=>{const t=await api.load('career_managerpref');setTables(t);$('search').value='';await configureClub();await refresh();setStatus(total?'Select your manager finance record to edit transfer and wage budgets.':'No mapped career_managerpref finance records in this save.');},true);};
 $('load').onclick=()=>load($('custom').value.trim());
 $('tables').onchange=()=>{if(!abandon()){$('tables').value=table;return;}run(async()=>{table=Number($('tables').value);selected.clear();offset=0;resetRow();await configureClub();await refresh();});};
 $('search').onkeydown=e=>{if(e.key==='Enter')run(async()=>{offset=0;await refresh();});};
 $('prev').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
 $('next').onclick=()=>run(async()=>{offset+=100;await refresh();});
-$('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=storedValue(i.dataset.field,i.value);pending=await api.stage(table,row,values);for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
-$('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental '+activeVersion+' copy? Confirm this is the correct game edition. In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r)setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);});};
+$('stage').onclick=()=>run(async()=>{const values={};for(const i of $('fields').querySelectorAll('input:not(:disabled)'))if(i.value!==i.dataset.initial)values[i.dataset.field]=storedValue(i.dataset.field,i.value);pending=await api.stage(table,row,values);if(Object.keys(values).length)exported=false;for(const i of $('fields').querySelectorAll('input'))i.dataset.initial=i.value;dirty=false;markPresets();await refresh();setStatus(pending+' staged fields • Save edited copy to apply');});
+$('save').onclick=()=>{if(dirty){setStatus('Stage or discard current field edits first.');return;}if(!confirm('Export an experimental '+activeVersion+' copy? Confirm this is the correct game edition. In-game compatibility is not guaranteed.'))return;run(async()=>{const r=await api.save();if(r){exported=true;setStatus('Verified '+r.changes+' edited fields. Output: '+r.output+' • Backup: '+r.backup);}});};
 $('backups').onclick=()=>run(()=>api.backups());
-function update(){if(dirty||pending){setStatus('Export any edits, then reopen the original or edited copy before updating.');return;}run(async()=>{setStatus('Checking for updates…');setStatus(await api.updates());});}
+function update(){if(unsaved()){setStatus('Export any unsaved edits before updating.');return;}run(async()=>{setStatus('Checking for updates…');setStatus(await api.updates());});}
 $('updates').onclick=update;
 $('about').onclick=async()=>{if(working)return;let yes=false;await run(async()=>{yes=await api.about();});if(yes)update();};
 api.onUpdateRequest(update);
 api.onUpdateProgress(percent=>setStatus('Downloading update: '+percent+'%'));
 
-window.onbeforeunload=e=>{if(dirty||pending){e.returnValue=false;}};controls();findSaves(true);
+window.onbeforeunload=e=>{if(unsaved()){e.preventDefault();e.returnValue=false;return false;}};controls();findSaves(true);
