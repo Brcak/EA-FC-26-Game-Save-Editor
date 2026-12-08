@@ -1,6 +1,6 @@
 {
   "name": "ea-fc-26-game-save-editor",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Offline FC 26 and FC 27 career save database editor",
   "author": "Brcak",
   "private": true,
@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.mjs test/*.test.cjs",
-    "dist": "electron-builder --win --x64 --publish never"
+    "dist": "electron-builder --win --x64 --publish never",
+    "postinstall": "node scripts/patch-parser.cjs"
   },
   "dependencies": {
     "eafc-db-kit": "1.1.0"
@@ -19,7 +20,7 @@
   },
   "build": {
     "appId": "com.brcak.fc26saveeditor",
-    "productName": "FC 26 Save Editor",
+    "productName": "FC Save Editor",
     "asar": false,
     "files": [
       "main.cjs",

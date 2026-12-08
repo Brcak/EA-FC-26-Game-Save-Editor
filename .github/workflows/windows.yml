@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --no-audit --no-fund
+      - run: node scripts/patch-parser.cjs
       - run: npm test
       - run: npm run dist
       - name: Verify executable outputs
@@ -52,4 +53,4 @@ jobs:
           $tag = "preview-${{ github.run_number }}-${{ github.run_attempt }}"
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $notes = "Version: $version" + [Environment]::NewLine + "Experimental offline editor. Binary roundtrip tested; real career save loading not verified. Unsigned Windows x64 build."
-          gh release create $tag dist/FC26SaveEditor-Setup.exe dist/FC26SaveEditor-Portable.exe dist/update-manifest.json --target "${{ github.sha }}" --title "FC 26 Save Editor v$version ($tag)" --notes $notes --prerelease
+          gh release create $tag dist/FC26SaveEditor-Setup.exe dist/FC26SaveEditor-Portable.exe dist/update-manifest.json --target "${{ github.sha }}" --title "FC Save Editor v$version ($tag)" --notes $notes --prerelease

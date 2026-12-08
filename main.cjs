@@ -35,9 +35,9 @@ async function start(){
  const requestUpdate=()=>{if(win&&!win.isDestroyed())win.webContents.send('update-request');};
  Menu.setApplicationMenu(Menu.buildFromTemplate([
  {label:'File',submenu:[{role:'quit'}]},
- {label:'About',submenu:[{label:'Update',click:requestUpdate},{label:'About EA FC Save Editor',click:()=>dialog.showMessageBox(win,{type:'info',title:'About',message:'EA FC Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['OK']})}]}
+ {label:'About',submenu:[{label:'Update',click:requestUpdate},{label:'About FC Save Editor',click:()=>dialog.showMessageBox(win,{type:'info',title:'About',message:'FC Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['OK']})}]}
  ]));
- handle('about',async()=>{const r=await dialog.showMessageBox(win,{type:'info',title:'About EA FC Save Editor',message:'EA FC Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['Update','Close'],defaultId:0,cancelId:1});return r.response===0;});
+ handle('about',async()=>{const r=await dialog.showMessageBox(win,{type:'info',title:'About FC Save Editor',message:'FC Save Editor '+app.getVersion(),detail:'Unofficial offline career editor • Experimental preview',buttons:['Update','Close'],defaultId:0,cancelId:1});return r.response===0;});
  handle('updates',async()=>{
   const current=app.getVersion();
   const release=await updater.check(current);
